@@ -1,7 +1,7 @@
 # チーム運営ルール
 
 - チーム番号:13
-- グループ: A / B
+- グループ: B
 - 担当TA:小松
 - メンバ:笠松泰斗、佐久間太一、横山恭也
 - リポジトリURL:　https://github.com/konnnichiwa/pbl-team13/
