@@ -39,11 +39,11 @@
 ## 2. モジュールと責務
 | モジュール（ファイル） | 責務 | 担当者 | 依存してよいもの |
 |------------------------|------|--------|------------------|
-| app/assets.py | 背景画像・対象画像の一覧取得と読み込み, 形式の確認, PNG への変換（保存用） | | OpenCV, NumPy, 標準ライブラリ（pathlib） |
-| app/imaging.py | 対象画像の変形（大きさ・回転・色相）, 周辺の背景色の取得, カメレオン処理, 背景への合成と正解範囲の計算 | | OpenCV, NumPy |
-| app/hints.py | 色ヒント画像・輪郭ヒント画像の生成 | | OpenCV, NumPy |
-| app/game.py | ゲームの状態管理（現在のラウンド, 記録）, 難易度から変形の値を決める, 対象の選択, 正誤判定, リセット | | imaging.py, hints.py, NumPy, 標準ライブラリ（time, dataclasses, enum） |
-| app/main.py | Streamlit の画面（部品①〜⑫）, 利用者の入力を座標に変換, エラーメッセージの表示, 保存用のダウンロード | | Streamlit, assets.py, game.py（imaging.py と hints.py は直接呼ばない） |
+| app/assets.py | 背景画像・対象画像の一覧取得と読み込み, 形式の確認, PNG への変換（保存用） | 横山 | OpenCV, NumPy, 標準ライブラリ（pathlib） |
+| app/imaging.py | 対象画像の変形（大きさ・回転・色相）, 周辺の背景色の取得, カメレオン処理, 背景への合成と正解範囲の計算 | 横山 | OpenCV, NumPy |
+| app/hints.py | 色ヒント画像・輪郭ヒント画像の生成 | 笠松 | OpenCV, NumPy |
+| app/game.py | ゲームの状態管理（現在のラウンド, 記録）, 難易度から変形の値を決める, 対象の選択, 正誤判定, リセット | 佐久間 | imaging.py, hints.py, NumPy, 標準ライブラリ（time, dataclasses, enum） |
+| app/main.py | Streamlit の画面（部品①〜⑫）, 利用者の入力を座標に変換, エラーメッセージの表示, 保存用のダウンロード | 佐久間 | Streamlit, assets.py, game.py（imaging.py と hints.py は直接呼ばない） |
 
 ## 3. データ構造
 ### 画像の表現
