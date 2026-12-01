@@ -1,6 +1,6 @@
 # タスクリスト: AIかくれんぼ
 
-- バージョン: v0.1
+- バージョン: v0.2
 - 対応: requirements.md v1.0 / design.md v0.1
 
 ## 記入ルール
@@ -23,7 +23,7 @@
   - ブランチ: T-001-project-setup
   - 対応: NFR-001 / design.md 1章
   - 前提: なし
-  - 完了条件: `app/` に空の assets.py, imaging.py, hints.py, game.py, main.py があり, `pytest.ini` で `pythonpath = app` を設定し（tests から `import imaging` の形で読み込めるようにする）, `python -m pytest` がエラーなく終わる（テスト0件）. `streamlit run app/main.py` で空の画面が開く. README.md に起動方法とテストの実行方法を書く
+  - 完了条件: `app/` に空の assets.py, imaging.py, hints.py, game.py, main.py があり, `pytest.ini` で `pythonpath = app` を設定し（tests から `import imaging` の形で読み込めるようにする）, `python -m pytest` が「collected 0 items / no tests ran」と表示して終わる（テストが0件のとき pytest は終了コード 5 を返すが, T-001 ではこれを合格とする. T-010 などでテストが入れば終了コード 0 になる）. `streamlit run app/main.py` で空の画面が開く. README.md に起動方法とテストの実行方法を書く
   - 確認方法: 手動テスト（Windows と macOS で上の2つのコマンドを実行）
   - ファイル: app/*.py, pytest.ini, README.md
 
@@ -396,3 +396,4 @@ main.py は自動テストの対象外のため, 各タスクの完了は下の�
 | バージョン | 日付 | 変更内容 |
 |------------|------|----------|
 | v0.1 | 2026-12-01 | 初版. T-001〜T-064 と手動テスト項目 M-01〜M-13 を作成 |
+| v0.2 | 2026-12-01 | T-001 の完了条件を修正（テスト0件のとき pytest は終了コード 5 を返すため, それを合格とすることを明記） |

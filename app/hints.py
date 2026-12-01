@@ -48,3 +48,4 @@ def color_hint(
     hint = np.zeros_like(search_image)
     hint[close_pixels] = search_image[close_pixels]
     return hint
+"""色ヒント・輪郭ヒント（design.md DES-014〜DES-016）. 実装は T-031, T-033 で行う."""
