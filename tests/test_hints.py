@@ -98,8 +98,6 @@ def test_req_009_color_hint_does_not_add_answer_marker():
     ],
     ids=["grayscale", "four-channel"],
 )
-def test_req_009_color_hint_rejects_invalid_image_shape(invalid_image):
-    """Non-BGR image shapes must be rejected with ValueError."""
 def test_req_009_color_hint_rejects_non_bgr_image_shapes(invalid_image):
     """REQ-009: BGR形式でない入力はValueErrorになる."""
     with pytest.raises(ValueError):
