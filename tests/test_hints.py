@@ -104,3 +104,31 @@ def test_req_009_color_hint_rejects_non_bgr_image_shapes(invalid_image):
     """REQ-009: BGR形式でない入力はValueErrorになる."""
     with pytest.raises(ValueError):
         color_hint(invalid_image, (20, 100, 200))
+
+from app.hints import contour_hint
+
+
+def test_req_009_contour_hint_keeps_search_height_and_adds_sample_width():
+    """REQ-009: 輪郭ヒントは探索画像と同じ高さで、幅が探索画像より大きい。"""
+    search_image = np.zeros((32, 40, 3), dtype=np.uint8)
+    sample = np.zeros((8, 8, 4), dtype=np.uint8)
+    sample[:, :, 3] = 255
+
+    result = contour_hint(search_image, sample)
+
+    assert result.shape[0] == search_image.shape[0]
+    assert result.shape[1] > search_image.shape[1]
+
+
+def test_req_009_contour_hint_solid_search_has_black_edge_area():
+    """REQ-009: 単色の探索画像からはエッジが検出されず、探索側は黒になる。"""
+    search_image = np.full((32, 40, 3), 100, dtype=np.uint8)
+    sample = np.zeros((8, 8, 4), dtype=np.uint8)
+    sample[:, :, 3] = 255
+
+    result = contour_hint(search_image, sample)
+
+    np.testing.assert_array_equal(
+        result[:, :search_image.shape[1]],
+        np.zeros_like(search_image),
+    )
