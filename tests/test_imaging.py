@@ -67,3 +67,102 @@ def test_req_003_composite_rejects_object_outside_background(
 
     with pytest.raises(ValueError):
         imaging.composite(background, obj, x, y)
+
+
+@pytest.mark.parametrize(
+    ("obj_shape", "bg_shape", "expected_shape"),
+    [
+        ((8, 12), (4, 6), (4, 6)),
+        ((4, 16), (10, 8), (2, 8)),
+        ((12, 4), (6, 10), (6, 2)),
+    ],
+)
+def test_req_003_fit_to_background_shrinks_preserving_aspect_ratio(
+    obj_shape: tuple[int, int],
+    bg_shape: tuple[int, int],
+    expected_shape: tuple[int, int],
+) -> None:
+    """REQ-003（AC-003-4）: 背景を超える対象を縦横比を保って縮小する."""
+    obj = np.ones((*obj_shape, 4), dtype=np.uint8)
+
+    fitted = imaging.fit_to_background(obj, bg_shape)
+
+    assert fitted.shape == (*expected_shape, 4)
+    assert fitted.shape[0] <= bg_shape[0]
+    assert fitted.shape[1] <= bg_shape[1]
+    assert fitted.shape[1] / fitted.shape[0] == pytest.approx(
+        obj.shape[1] / obj.shape[0]
+    )
+
+
+def test_req_003_fit_to_background_keeps_fitting_object_as_copy() -> None:
+    """REQ-003: 背景内に収まる対象の大きさと画素値を保ちコピーを返す."""
+    obj = np.arange(4 * 6 * 4, dtype=np.uint8).reshape((4, 6, 4))
+
+    fitted = imaging.fit_to_background(obj, (8, 9))
+
+    assert fitted.shape == obj.shape
+    assert fitted is not obj
+    np.testing.assert_array_equal(fitted, obj)
+
+
+def test_req_003_choose_position_always_fits_within_background() -> None:
+    """REQ-003（AC-003-1）: 100回の配置結果が対象全体を背景内に収める."""
+    obj_shape = (3, 4)
+    bg_shape = (10, 12)
+    rng = np.random.default_rng(2026)
+
+    for _ in range(100):
+        x, y = imaging.choose_position(obj_shape, bg_shape, rng)
+
+        assert 0 <= x <= bg_shape[1] - obj_shape[1]
+        assert 0 <= y <= bg_shape[0] - obj_shape[0]
+
+
+def test_req_003_choose_position_same_seed_is_reproducible() -> None:
+    """REQ-003/NFR-003: 同じ乱数seedから同じ配置位置を生成する."""
+    obj_shape = (3, 4)
+    bg_shape = (10, 12)
+    first_rng = np.random.default_rng(12345)
+    second_rng = np.random.default_rng(12345)
+
+    first_positions = [
+        imaging.choose_position(obj_shape, bg_shape, first_rng)
+        for _ in range(20)
+    ]
+    second_positions = [
+        imaging.choose_position(obj_shape, bg_shape, second_rng)
+        for _ in range(20)
+    ]
+
+    assert first_positions == second_positions
+
+
+def test_req_003_choose_position_exact_fit_returns_origin() -> None:
+    """REQ-003（AC-003-1）: 背景と同じ大きさの対象は原点に配置する."""
+    position = imaging.choose_position(
+        (10, 12),
+        (10, 12),
+        np.random.default_rng(0),
+    )
+
+    assert position == (0, 0)
+
+
+@pytest.mark.parametrize(
+    "obj_shape",
+    [
+        (11, 12),
+        (10, 13),
+    ],
+)
+def test_req_003_choose_position_rejects_object_larger_than_background(
+    obj_shape: tuple[int, int],
+) -> None:
+    """REQ-003（AC-003-1）: 背景に収まらない対象の配置を拒否する."""
+    with pytest.raises(ValueError):
+        imaging.choose_position(
+            obj_shape,
+            (10, 12),
+            np.random.default_rng(0),
+        )
