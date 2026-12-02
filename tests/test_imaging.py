@@ -1,5 +1,6 @@
 """矩形と画像合成のテスト（T-020）."""
 
+import cv2
 import numpy as np
 import pytest
 
@@ -166,3 +167,92 @@ def test_req_003_choose_position_rejects_object_larger_than_background(
             (10, 12),
             np.random.default_rng(0),
         )
+
+
+@pytest.mark.parametrize("scale", [0.5, 1.5])
+def test_req_007_transform_object_scales_dimensions_within_one_pixel(
+    scale: float,
+) -> None:
+    """REQ-007（AC-007-1）: 変形後の幅と高さは指定倍率の±1px."""
+    obj = np.full((20, 30, 4), (20, 100, 200, 255), dtype=np.uint8)
+
+    transformed = imaging.transform_object(obj, scale, 0, 0)
+
+    assert abs(transformed.shape[1] - obj.shape[1] * scale) <= 1
+    assert abs(transformed.shape[0] - obj.shape[0] * scale) <= 1
+
+
+def test_req_007_transform_object_rotation_expands_canvas_without_clipping() -> None:
+    """REQ-007（AC-007-2）: 回転でキャンバスを広げ、非透過画素を保つ."""
+    obj = np.full((100, 120, 4), (30, 120, 220, 255), dtype=np.uint8)
+    original_opaque_count = np.count_nonzero(obj[:, :, 3])
+
+    transformed = imaging.transform_object(obj, 1.0, 30, 0)
+
+    transformed_opaque_count = np.count_nonzero(transformed[:, :, 3])
+    assert transformed.shape[0] > obj.shape[0]
+    assert transformed.shape[1] > obj.shape[1]
+    opaque_count_change = (
+        abs(transformed_opaque_count - original_opaque_count)
+        / original_opaque_count
+    )
+    assert opaque_count_change <= 0.05
+
+
+def test_req_007_transform_object_shifts_saturated_hue_and_preserves_alpha() -> None:
+    """REQ-007（AC-007-3）: 色相を指定量ずらしアルファ値を変えない."""
+    source_hsv = np.array([[[20, 240, 200]]], dtype=np.uint8)
+    source_bgr = cv2.cvtColor(source_hsv, cv2.COLOR_HSV2BGR)[0, 0]
+    obj = np.empty((12, 12, 4), dtype=np.uint8)
+    obj[:, :, :3] = source_bgr
+    obj[:, :, 3] = 255
+    obj[5, 5, 3] = 0
+    obj[6, 6, 3] = 128
+    hue_shift_deg = 60
+
+    transformed = imaging.transform_object(obj, 1.0, 0, hue_shift_deg)
+
+    transformed_hsv = cv2.cvtColor(
+        transformed[2:4, 2:4, :3],
+        cv2.COLOR_BGR2HSV,
+    )
+    transformed_hue = int(transformed_hsv[0, 0, 0])
+    hue_delta = (transformed_hue - int(source_hsv[0, 0, 0]) + 90) % 180 - 90
+    assert abs(hue_delta * 2 - hue_shift_deg) <= 2
+    np.testing.assert_array_equal(transformed[:, :, 3], obj[:, :, 3])
+
+
+def test_req_007_transform_object_zero_hue_shift_keeps_colors() -> None:
+    """REQ-007（AC-007-3）: 色相変化0度では色を変えない."""
+    obj = np.full((10, 12, 4), (15, 90, 220, 255), dtype=np.uint8)
+
+    transformed = imaging.transform_object(obj, 1.0, 0, 0)
+
+    np.testing.assert_array_equal(transformed[:, :, :3], obj[:, :, :3])
+
+
+def test_req_007_transform_object_keeps_opaque_shape_connected() -> None:
+    """REQ-007（AC-007-4）: 変形後も非透過画素の連結性を保つ."""
+    obj = np.zeros((80, 80, 4), dtype=np.uint8)
+    obj[:, :, :3] = (30, 120, 220)
+    obj[10:70, 30:50, 3] = 255
+    obj[30:50, 10:70, 3] = 255
+
+    transformed = imaging.transform_object(obj, 1.2, 31, 0)
+    component_count, _ = cv2.connectedComponents(
+        (transformed[:, :, 3] > 0).astype(np.uint8),
+        connectivity=8,
+    )
+
+    assert component_count == 2
+
+
+@pytest.mark.parametrize("scale", [0, -0.5])
+def test_req_007_transform_object_rejects_non_positive_scale(
+    scale: float,
+) -> None:
+    """REQ-007: 0以下の倍率はValueErrorにする."""
+    obj = np.full((10, 12, 4), (30, 120, 220, 255), dtype=np.uint8)
+
+    with pytest.raises(ValueError):
+        imaging.transform_object(obj, scale, 0, 0)
