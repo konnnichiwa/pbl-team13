@@ -111,7 +111,7 @@ def test_req_009_contour_hint_keeps_search_height_and_adds_sample_width():
     sample = np.zeros((8, 8, 4), dtype=np.uint8)
     sample[:, :, 3] = 255
 
-    result = contour_hint(search_image, sample)
+    result = hints.contour_hint(search_image, sample)
 
     assert result.shape[0] == search_image.shape[0]
     assert result.shape[1] > search_image.shape[1]
@@ -123,7 +123,7 @@ def test_req_009_contour_hint_solid_search_has_black_edge_area():
     sample = np.zeros((8, 8, 4), dtype=np.uint8)
     sample[:, :, 3] = 255
 
-    result = contour_hint(search_image, sample)
+    result = hints.contour_hint(search_image, sample)
 
     np.testing.assert_array_equal(
         result[:, :search_image.shape[1]],
