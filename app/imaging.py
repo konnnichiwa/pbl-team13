@@ -141,3 +141,70 @@ def choose_position(
     x = int(rng.integers(0, bg_width - obj_width + 1))
     y = int(rng.integers(0, bg_height - obj_height + 1))
     return x, y
+
+
+def transform_object(
+    obj: np.ndarray,
+    scale: float,
+    angle_deg: float,
+    hue_shift_deg: float,
+) -> np.ndarray:
+    """BGRA対象を色相・大きさ・回転の順に変形して切り抜く."""
+    if (
+        not isinstance(obj, np.ndarray)
+        or obj.ndim != 3
+        or obj.shape[0] == 0
+        or obj.shape[1] == 0
+        or obj.shape[2] != 4
+        or obj.dtype != np.uint8
+    ):
+        raise ValueError("obj must be a non-empty BGRA uint8 image")
+    if scale <= 0:
+        raise ValueError("scale must be greater than zero")
+
+    transformed = obj.copy()
+    if hue_shift_deg != 0:
+        hsv = cv2.cvtColor(transformed[:, :, :3], cv2.COLOR_BGR2HSV)
+        hue_delta = int(round(hue_shift_deg / 2))
+        hue = hsv[:, :, 0].astype(np.int16)
+        hsv[:, :, 0] = ((hue + hue_delta) % 180).astype(np.uint8)
+        transformed[:, :, :3] = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+
+    if scale != 1:
+        height, width = transformed.shape[:2]
+        new_width = max(1, int(round(width * scale)))
+        new_height = max(1, int(round(height * scale)))
+        interpolation = cv2.INTER_AREA if scale < 1 else cv2.INTER_LINEAR
+        transformed = cv2.resize(
+            transformed,
+            (new_width, new_height),
+            interpolation=interpolation,
+        )
+
+    if angle_deg % 360 != 0:
+        height, width = transformed.shape[:2]
+        rotation = cv2.getRotationMatrix2D((width / 2, height / 2), angle_deg, 1)
+        cos_angle = abs(rotation[0, 0])
+        sin_angle = abs(rotation[0, 1])
+        new_width = int(np.ceil(width * cos_angle + height * sin_angle))
+        new_height = int(np.ceil(height * cos_angle + width * sin_angle))
+        rotation[0, 2] += (new_width - width) / 2
+        rotation[1, 2] += (new_height - height) / 2
+        transformed = cv2.warpAffine(
+            transformed,
+            rotation,
+            (new_width, new_height),
+            flags=cv2.INTER_LINEAR,
+            borderMode=cv2.BORDER_CONSTANT,
+            borderValue=(0, 0, 0, 0),
+        )
+
+    opaque_y, opaque_x = np.nonzero(transformed[:, :, 3] > 0)
+    if opaque_x.size == 0:
+        raise ValueError("obj must contain at least one non-transparent pixel")
+
+    left = int(opaque_x.min())
+    top = int(opaque_y.min())
+    right = int(opaque_x.max())
+    bottom = int(opaque_y.max())
+    return transformed[top : bottom + 1, left : right + 1].copy()
