@@ -208,3 +208,115 @@ def transform_object(
     right = int(opaque_x.max())
     bottom = int(opaque_y.max())
     return transformed[top : bottom + 1, left : right + 1].copy()
+
+
+def surrounding_color(
+    background: np.ndarray,
+    rect: Rect,
+    margin: int = 20,
+) -> tuple[int, int, int]:
+    """合成前の背景から対象範囲の周辺色をBGRで求める."""
+    if (
+        not isinstance(background, np.ndarray)
+        or background.ndim != 3
+        or background.shape[0] == 0
+        or background.shape[1] == 0
+        or background.shape[2] != 3
+        or background.dtype != np.uint8
+        or not isinstance(rect, Rect)
+        or any(
+            not isinstance(value, (int, np.integer))
+            for value in (rect.x, rect.y, rect.w, rect.h)
+        )
+        or rect.x < 0
+        or rect.y < 0
+        or rect.w < 1
+        or rect.h < 1
+        or rect.x + rect.w > background.shape[1]
+        or rect.y + rect.h > background.shape[0]
+        or not isinstance(margin, (int, np.integer))
+        or margin < 0
+    ):
+        raise ValueError("background, rect, or margin is invalid")
+
+    height, width = background.shape[:2]
+    left = max(0, rect.x - margin)
+    top = max(0, rect.y - margin)
+    right = min(width, rect.x + rect.w + margin)
+    bottom = min(height, rect.y + rect.h + margin)
+
+    region = background[top:bottom, left:right]
+    surrounding_mask = np.ones(region.shape[:2], dtype=bool)
+    rect_top = rect.y - top
+    rect_left = rect.x - left
+    surrounding_mask[
+        rect_top : rect_top + rect.h,
+        rect_left : rect_left + rect.w,
+    ] = False
+    pixels = region[surrounding_mask]
+    if pixels.size == 0:
+        pixels = background[
+            rect.y : rect.y + rect.h,
+            rect.x : rect.x + rect.w,
+        ].reshape(-1, 3)
+
+    medians = np.rint(np.median(pixels, axis=0)).astype(np.uint8)
+    return tuple(int(channel) for channel in medians)
+
+
+def apply_chameleon(
+    obj: np.ndarray,
+    bg_color: tuple[int, int, int],
+    alpha: float,
+) -> np.ndarray:
+    """BGRA対象のBGRを背景色へ近づけ、アルファチャネルを保つ."""
+    if (
+        not isinstance(obj, np.ndarray)
+        or obj.ndim != 3
+        or obj.shape[0] == 0
+        or obj.shape[1] == 0
+        or obj.shape[2] != 4
+        or obj.dtype != np.uint8
+    ):
+        raise ValueError("obj must be a non-empty BGRA uint8 image")
+    if not 0 <= alpha <= 1:
+        raise ValueError("alpha must be between 0 and 1")
+    if (
+        not isinstance(bg_color, tuple)
+        or len(bg_color) != 3
+        or any(
+            not isinstance(channel, (int, np.integer)) or not 0 <= channel <= 255
+            for channel in bg_color
+        )
+    ):
+        raise ValueError("bg_color must be a BGR tuple with channels in [0, 255]")
+    if alpha == 0:
+        return obj.copy()
+
+    transformed = obj.copy()
+    colors = obj[:, :, :3].astype(np.float32)
+    background_color = np.asarray(bg_color, dtype=np.float32)
+    transformed[:, :, :3] = np.rint(
+        (1 - alpha) * colors + alpha * background_color
+    ).astype(np.uint8)
+    return transformed
+
+
+def mean_color(obj: np.ndarray) -> tuple[int, int, int]:
+    """BGRA対象の透過でない画素からBGR平均色を求める."""
+    if (
+        not isinstance(obj, np.ndarray)
+        or obj.ndim != 3
+        or obj.shape[0] == 0
+        or obj.shape[1] == 0
+        or obj.shape[2] != 4
+        or obj.dtype != np.uint8
+    ):
+        raise ValueError("obj must be a non-empty BGRA uint8 image")
+
+    opaque_pixels = obj[:, :, :3][obj[:, :, 3] > 0]
+    if opaque_pixels.size == 0:
+        raise ValueError("obj must contain at least one non-transparent pixel")
+
+    average = np.rint(np.mean(opaque_pixels, axis=0)).astype(np.uint8)
+    return tuple(int(channel) for channel in average)
