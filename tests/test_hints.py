@@ -4,7 +4,7 @@
 import numpy as np
 import pytest
 
-from app.hints import color_hint
+from app.hints import color_hint, contour_hint
 
 
 def test_req_009_color_hint_keeps_pixels_matching_target_color():
