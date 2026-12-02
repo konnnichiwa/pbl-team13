@@ -256,3 +256,149 @@ def test_req_007_transform_object_rejects_non_positive_scale(
 
     with pytest.raises(ValueError):
         imaging.transform_object(obj, scale, 0, 0)
+
+
+def test_req_013_surrounding_color_returns_uniform_background_color() -> None:
+    """REQ-013（AC-013-1）: 単色背景の周辺色を返す."""
+    background_color = np.array((37, 91, 143))
+    background = np.full((80, 90, 3), background_color, dtype=np.uint8)
+    rect = imaging.Rect(x=30, y=30, w=10, h=10)
+
+    color = np.array(imaging.surrounding_color(background, rect))
+
+    assert np.all(np.abs(color.astype(int) - background_color) <= 1)
+
+
+def test_req_013_surrounding_color_excludes_rectangle_pixels() -> None:
+    """REQ-013（AC-013-2）: 対象範囲の色を周辺色に含めない."""
+    background_color = np.array((37, 91, 143))
+    object_color = np.array((210, 20, 70))
+    background = np.full((80, 90, 3), background_color, dtype=np.uint8)
+    rect = imaging.Rect(x=30, y=30, w=10, h=10)
+    background[rect.y : rect.y + rect.h, rect.x : rect.x + rect.w] = object_color
+
+    color = np.array(imaging.surrounding_color(background, rect, margin=5))
+
+    np.testing.assert_array_equal(color, background_color)
+
+
+def test_req_013_surrounding_color_uses_median_of_surrounding_band() -> None:
+    """REQ-013（DES-010）: 周辺帯の各チャネルの中央値を使う."""
+    background_color = np.array((40, 60, 80))
+    background = np.full((8, 8, 3), background_color, dtype=np.uint8)
+    rect = imaging.Rect(x=3, y=3, w=2, h=2)
+    background[2, 2] = (250, 0, 0)
+
+    color = np.array(imaging.surrounding_color(background, rect, margin=1))
+
+    np.testing.assert_array_equal(color, background_color)
+
+
+def test_req_013_surrounding_color_handles_rectangle_at_image_edge() -> None:
+    """REQ-013: 画像端の範囲でも周辺色を取得できる."""
+    background_color = np.array((25, 80, 170))
+    background = np.full((8, 9, 3), background_color, dtype=np.uint8)
+    rect = imaging.Rect(x=0, y=0, w=3, h=3)
+
+    color = np.array(imaging.surrounding_color(background, rect))
+
+    np.testing.assert_array_equal(color, background_color)
+
+
+def test_req_013_surrounding_color_uses_rectangle_when_band_is_empty() -> None:
+    """REQ-013（DES-010）: 周辺帯が空なら範囲内の中央値を返す."""
+    background = np.array(
+        [[[10, 20, 30], [20, 30, 40], [30, 40, 50]]],
+        dtype=np.uint8,
+    )
+    rect = imaging.Rect(x=0, y=0, w=3, h=1)
+
+    assert imaging.surrounding_color(background, rect) == (20, 30, 40)
+
+
+def test_req_014_apply_chameleon_alpha_zero_preserves_pixels() -> None:
+    """REQ-014（AC-014-2）: α=0では対象の画素値を変えない."""
+    obj = np.array(
+        [
+            [[10, 20, 30, 0], [40, 50, 60, 128], [70, 80, 90, 255]],
+            [[100, 110, 120, 1], [130, 140, 150, 200], [160, 170, 180, 0]],
+        ],
+        dtype=np.uint8,
+    )
+
+    transformed = imaging.apply_chameleon(obj, (200, 100, 50), alpha=0)
+
+    np.testing.assert_array_equal(transformed, obj)
+
+
+def test_req_014_apply_chameleon_alpha_one_uses_background_and_preserves_alpha() -> None:
+    """REQ-014（AC-014-2, AC-014-4）: α=1で色を合わせ、アルファを保つ."""
+    background_color = (42, 99, 180)
+    obj = np.array(
+        [
+            [[10, 20, 30, 0], [40, 50, 60, 128]],
+            [[70, 80, 90, 255], [100, 110, 120, 1]],
+        ],
+        dtype=np.uint8,
+    )
+
+    transformed = imaging.apply_chameleon(obj, background_color, alpha=1)
+
+    opaque = obj[:, :, 3] > 0
+    transformed_colors = transformed[:, :, :3][opaque].astype(int)
+    assert np.all(np.abs(transformed_colors - np.array(background_color)) <= 1)
+    np.testing.assert_array_equal(transformed[:, :, 3], obj[:, :, 3])
+
+
+def test_req_014_apply_chameleon_moves_mean_toward_background() -> None:
+    """REQ-014（AC-014-3）: αが大きいほど平均色が背景色に近づく."""
+    object_color = np.array((20, 40, 60))
+    background_color = (200, 140, 100)
+    obj = np.empty((4, 5, 4), dtype=np.uint8)
+    obj[:, :, :3] = object_color
+    obj[:, :, 3] = 255
+
+    mean_colors = [
+        np.array(
+            imaging.mean_color(
+                imaging.apply_chameleon(obj, background_color, alpha)
+            )
+        )
+        for alpha in (0.3, 0.5, 0.7)
+    ]
+    differences = [
+        np.abs(mean_color.astype(int) - np.array(background_color))
+        for mean_color in mean_colors
+    ]
+
+    assert np.all(differences[1] < differences[0])
+    assert np.all(differences[2] < differences[1])
+
+
+@pytest.mark.parametrize("alpha", [-0.1, 1.1])
+def test_req_014_apply_chameleon_rejects_alpha_outside_unit_interval(
+    alpha: float,
+) -> None:
+    """REQ-014: 0〜1の範囲外のαはValueErrorにする."""
+    obj = np.full((2, 3, 4), (10, 20, 30, 255), dtype=np.uint8)
+
+    with pytest.raises(ValueError):
+        imaging.apply_chameleon(obj, (40, 50, 60), alpha)
+
+
+def test_req_014_mean_color_averages_non_transparent_bgr_pixels() -> None:
+    """REQ-014/REQ-009（DES-013）: 非透過画素のBGR平均を求める."""
+    obj = np.array(
+        [[[10, 20, 30, 255], [30, 40, 50, 128], [250, 240, 230, 0]]],
+        dtype=np.uint8,
+    )
+
+    assert imaging.mean_color(obj) == (20, 30, 40)
+
+
+def test_req_014_mean_color_rejects_fully_transparent_object() -> None:
+    """REQ-014/REQ-009（DES-013）: 非透過画素がない対象はValueErrorにする."""
+    obj = np.zeros((2, 3, 4), dtype=np.uint8)
+
+    with pytest.raises(ValueError):
+        imaging.mean_color(obj)
