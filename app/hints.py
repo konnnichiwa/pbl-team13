@@ -49,3 +49,54 @@ def color_hint(
     hint[close_pixels] = search_image[close_pixels]
     return hint
 """色ヒント・輪郭ヒント（design.md DES-014〜DES-016）. 実装は T-031, T-033 で行う."""
+def contour_hint(search_image: np.ndarray, sample: np.ndarray) -> np.ndarray:
+    """REQ-009: 探索画像と見本画像の輪郭を並べたヒントを返す。"""
+    if (
+        not isinstance(search_image, np.ndarray)
+        or search_image.dtype != np.uint8
+        or search_image.ndim != 3
+        or search_image.shape[2] != 3
+    ):
+        raise ValueError("search_image は HxWx3 の uint8 BGR 画像でなければなりません")
+
+    if (
+        not isinstance(sample, np.ndarray)
+        or sample.dtype != np.uint8
+        or sample.ndim != 3
+        or sample.shape[2] != 4
+    ):
+        raise ValueError("sample は HxWx4 の uint8 BGRA 画像でなければなりません")
+
+    search_gray = cv2.cvtColor(search_image, cv2.COLOR_BGR2GRAY)
+    search_edges = cv2.Canny(search_gray, 100, 200)
+    search_edge_hint = cv2.cvtColor(search_edges, cv2.COLOR_GRAY2BGR)
+
+    alpha = sample[:, :, 3]
+    contours, _ = cv2.findContours(
+        alpha,
+        cv2.RETR_EXTERNAL,
+        cv2.CHAIN_APPROX_SIMPLE,
+    )
+    sample_edges = np.zeros((sample.shape[0], sample.shape[1], 3), dtype=np.uint8)
+    cv2.drawContours(sample_edges, contours, -1, (255, 255, 255), 1)
+
+    height = search_image.shape[0]
+    sample_width = sample.shape[1]
+    search_edge_hint = cv2.resize(
+        search_edge_hint,
+        (search_image.shape[1], height),
+        interpolation=cv2.INTER_NEAREST,
+    )
+    sample_edges = cv2.resize(
+        sample_edges,
+        (sample_width, height),
+        interpolation=cv2.INTER_NEAREST,
+    )
+
+    if sample_edges.shape[0] != height:
+        raise ValueError("sample の高さを探索画像の高さに合わせられません")
+
+    return np.ascontiguousarray(
+        np.concatenate((search_edge_hint, sample_edges), axis=1),
+        dtype=np.uint8,
+    )
