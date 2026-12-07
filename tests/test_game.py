@@ -3,6 +3,9 @@
 T-040: 難易度の表と変形の値（DES-017）. 対応: REQ-008（AC-008-1）, REQ-014（AC-014-1）.
 T-042: 1回分の問題の作成 build_round（DES-018）.
        対応: REQ-003, REQ-004（AC-004-1）, REQ-006（AC-006-3）, REQ-014, NFR-003.
+T-044: Game の開始・回答・記録（DES-019）.
+       対応: REQ-002（AC-002-2）, REQ-005（AC-005-1, AC-005-2）, REQ-006（AC-006-1, AC-006-2）,
+       REQ-008（AC-008-2）, REQ-010（AC-010-1, AC-010-2）, REQ-012（AC-012-1）, NFR-003.
 """
 
 import numpy as np
@@ -266,3 +269,174 @@ def test_req_014_chameleon_makes_target_color_closer_to_surrounding(alpha):
     assert _color_distance(with_chameleon.target_color, surrounding) < _color_distance(
         without.target_color, surrounding
     )
+
+
+# ---------------------------------------------------------------------------
+# T-044: Game の開始・回答・記録（DES-019）
+# ---------------------------------------------------------------------------
+
+
+class FakeClock:
+    """テスト用の時計. now を書き換えると時間が進む."""
+
+    def __init__(self, now=100.0):
+        self.now = now
+
+    def __call__(self):
+        return self.now
+
+
+def _objects(count=3):
+    """名前の違う対象画像の辞書（中身は同じ赤い円）."""
+    return {f"obj{i}.png": _object() for i in range(count)}
+
+
+def _game(objects=None, seed=0, clock=None, **kwargs):
+    objects = _objects() if objects is None else objects
+    clock = FakeClock() if clock is None else clock
+    return game.Game(_background(), objects, seed=seed, clock=clock, **kwargs)
+
+
+def _center(rect):
+    return rect.x + rect.w // 2, rect.y + rect.h // 2
+
+
+def _outside_point(rect, height=200, width=300):
+    """正解範囲から 10 px 以上離れた画素座標を1つ返す."""
+    for px, py in [(0, 0), (width - 1, 0), (0, height - 1), (width - 1, height - 1)]:
+        if (
+            px < rect.x - 10 or px > rect.x + rect.w + 9
+            or py < rect.y - 10 or py > rect.y + rect.h + 9
+        ):
+            return px, py
+    raise AssertionError("正解範囲から離れた点が見つからない")
+
+
+def test_req_002_ac_002_2_empty_objects_raises():
+    """REQ-002 AC-002-2: 対象画像が1枚もないとき ValueError."""
+    with pytest.raises(ValueError, match="対象画像がありません"):
+        game.Game(_background(), {}, seed=0, clock=FakeClock())
+
+
+@pytest.mark.parametrize(
+    "bad_background",
+    [
+        np.zeros((200, 300), dtype=np.uint8),
+        np.zeros((200, 300, 4), dtype=np.uint8),
+        np.zeros((200, 300, 3), dtype=np.float32),
+    ],
+)
+def test_req_002_invalid_background_raises(bad_background):
+    """REQ-002 / DES-019: 背景が3チャネルの uint8 でないとき ValueError."""
+    with pytest.raises(ValueError):
+        game.Game(bad_background, _objects(), seed=0, clock=FakeClock())
+
+
+def test_req_002_ac_002_1_first_round_uses_object_from_library():
+    """REQ-002 AC-002-1: 生成した時点で, ライブラリの対象から1枚を選んだラウンドがある."""
+    objects = _objects()
+    g = _game(objects=objects)
+    assert g.current_round.object_name in objects
+    np.testing.assert_array_equal(g.current_round.sample, objects[g.current_round.object_name])
+
+
+def test_req_010_initial_stats_are_zero():
+    """REQ-010 AC-010-2: 開始直後の正解数・ヒント使用回数・経過時間は 0."""
+    g = _game()
+    assert g.stats.correct_count == 0
+    assert g.stats.hint_count == 0
+    assert g.stats.elapsed_seconds == pytest.approx(0.0)
+
+
+def test_req_008_ac_008_2_default_difficulty_is_normal():
+    """REQ-008 AC-008-2: 難易度を指定しないと「ふつう」の範囲で変形する（カメレオンは OFF）."""
+    g = _game()
+    normal = REQ_008_TABLE["normal"]
+    for _ in range(20):
+        p = g.current_round.params
+        assert normal["scale"][0] <= p.scale <= normal["scale"][1]
+        assert normal["angle_deg"][0] <= p.angle_deg <= normal["angle_deg"][1]
+        assert normal["hue_shift_deg"][0] <= p.hue_shift_deg <= normal["hue_shift_deg"][1]
+        assert p.chameleon_alpha == 0.0
+        assert g.answer(*_center(g.current_round.answer_rect))
+
+
+def test_req_005_ac_005_1_correct_answer():
+    """REQ-005 AC-005-1, REQ-006 AC-006-1: 正解範囲の中心で True, 正解数 +1, 新しいラウンドになる."""
+    g = _game()
+    before = g.current_round
+    assert g.answer(*_center(before.answer_rect)) is True
+    assert g.stats.correct_count == 1
+    assert g.current_round is not before
+
+
+def test_req_005_ac_005_1_rect_boundary_is_correct():
+    """REQ-005 AC-005-1: 正解範囲の境界（左上・右下の画素）も正解."""
+    g = _game()
+    rect = g.current_round.answer_rect
+    assert g.answer(rect.x, rect.y) is True
+    rect = g.current_round.answer_rect
+    assert g.answer(rect.x + rect.w - 1, rect.y + rect.h - 1) is True
+    assert g.stats.correct_count == 2
+
+
+def test_req_005_ac_005_2_wrong_answer():
+    """REQ-005 AC-005-2: 正解範囲の外では False, 正解数もラウンドも変わらない."""
+    g = _game()
+    before = g.current_round
+    assert g.answer(*_outside_point(before.answer_rect)) is False
+    assert g.stats.correct_count == 0
+    assert g.current_round is before
+
+
+def test_req_006_ac_006_2_next_object_differs():
+    """REQ-006 AC-006-2: 対象が2枚以上なら, 正解後の対象は直前と違う（50回試す）."""
+    g = _game(objects=_objects(2))
+    for _ in range(50):
+        previous = g.current_round.object_name
+        g.answer(*_center(g.current_round.answer_rect))
+        assert g.current_round.object_name != previous
+
+
+def test_req_006_single_object_can_repeat():
+    """REQ-006: 対象が1枚だけでも, 正解後に新しいラウンドを作れる."""
+    g = _game(objects=_objects(1))
+    assert g.answer(*_center(g.current_round.answer_rect)) is True
+    assert g.current_round.object_name == "obj0.png"
+
+
+def test_req_010_ac_010_1_elapsed_seconds_follow_clock():
+    """REQ-010 AC-010-1: 経過時間は開始（reset）からの秒数."""
+    clock = FakeClock(now=100.0)
+    g = _game(clock=clock)
+    clock.now = 112.5
+    assert g.stats.elapsed_seconds == pytest.approx(12.5)
+
+
+def test_req_012_ac_012_1_reset_clears_stats_and_makes_new_round():
+    """REQ-012 AC-012-1: reset で正解数・ヒント使用回数・経過時間が 0 になり, 新しいラウンドになる."""
+    clock = FakeClock(now=100.0)
+    g = _game(clock=clock)
+    g.answer(*_center(g.current_round.answer_rect))
+    clock.now = 130.0
+    before = g.current_round
+    g.reset()
+    assert g.stats.correct_count == 0
+    assert g.stats.hint_count == 0
+    assert g.stats.elapsed_seconds == pytest.approx(0.0)
+    assert g.current_round is not before
+    clock.now = 135.0
+    assert g.stats.elapsed_seconds == pytest.approx(5.0)
+
+
+def test_nfr_003_same_seed_gives_same_game():
+    """NFR-003: 同じ種なら, 対象の選択・探索画像・正解範囲が同じ順で出る."""
+    first = _game(seed=5)
+    second = _game(seed=5)
+    for _ in range(5):
+        a, b = first.current_round, second.current_round
+        assert a.object_name == b.object_name
+        assert a.answer_rect == b.answer_rect
+        np.testing.assert_array_equal(a.search_image, b.search_image)
+        first.answer(*_center(a.answer_rect))
+        second.answer(*_center(b.answer_rect))
