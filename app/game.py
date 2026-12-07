@@ -2,7 +2,8 @@
 
 T-041: 型（design.md 3章）と難易度の表・変形の値（DES-017）.
 T-043: 1回分の問題の作成 build_round（DES-018）.
-T-045: Game の開始・回答・記録（DES-019 の前半）. ヒントと設定変更は T-047 で実装する.
+T-045: Game の開始・回答・記録（DES-019 の前半）.
+T-047: Game のヒント・設定変更（DES-019 の後半）.
 """
 
 from __future__ import annotations
@@ -13,6 +14,7 @@ from dataclasses import dataclass
 from enum import Enum
 import numpy as np
 
+import hints
 import imaging
 from imaging import Rect
 
@@ -226,6 +228,31 @@ class Game:
         self._correct_count += 1
         self._new_round()
         return True
+
+    def use_hint(self, kind: HintKind) -> np.ndarray:
+        """ヒント使用回数を1増やし, ヒント画像（BGR）を返す（REQ-009 AC-009-1, AC-009-3）.
+
+        COLOR は色ヒント（DES-015）, CONTOUR は輪郭ヒント（DES-016）.
+        """
+        r = self.current_round
+        if kind is HintKind.COLOR:
+            image = hints.color_hint(r.search_image, r.target_color)
+        elif kind is HintKind.CONTOUR:
+            image = hints.contour_hint(r.search_image, r.sample)
+        else:
+            raise ValueError(f"ヒントの種類が正しくありません: {kind!r}")
+        self._hint_count += 1
+        return image
+
+    def set_difficulty(self, difficulty: Difficulty) -> None:
+        """難易度を変える. 次に作るラウンドから反映する（今のラウンドは変えない）."""
+        if not isinstance(difficulty, Difficulty):
+            raise ValueError(f"難易度が正しくありません: {difficulty!r}")
+        self._difficulty = difficulty
+
+    def set_chameleon(self, enabled: bool) -> None:
+        """カメレオンモードを切り替える. 次に作るラウンドから反映する（今のラウンドは変えない）."""
+        self._chameleon = bool(enabled)
 
     def _choose_object_name(self) -> str:
         """ライブラリから対象をランダムに選ぶ. 2枚以上なら直前と別のもの（REQ-006 AC-006-2）."""
