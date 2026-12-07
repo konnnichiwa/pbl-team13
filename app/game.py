@@ -2,11 +2,13 @@
 
 T-041: 型（design.md 3章）と難易度の表・変形の値（DES-017）.
 T-043: 1回分の問題の作成 build_round（DES-018）.
-Game（DES-019）は T-045, T-047 で実装する.
+T-045: Game の開始・回答・記録（DES-019 の前半）. ヒントと設定変更は T-047 で実装する.
 """
 
 from __future__ import annotations
 
+import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum
 import numpy as np
@@ -149,3 +151,90 @@ def build_round(
         params=params,
         target_color=imaging.mean_color(transformed),
     )
+
+
+class Game:
+    """ゲームの状態（現在のラウンドと記録）を持つ（DES-019）.
+
+    生成した時点で reset() を1回呼んだ状態になる. 乱数は np.random.default_rng(seed) を
+    1つだけ使うので, seed を指定すると対象の選択・位置・変形の値がすべて再現できる（NFR-003）.
+    """
+
+    def __init__(
+        self,
+        background: np.ndarray,
+        objects: dict[str, np.ndarray],
+        difficulty: Difficulty = Difficulty.NORMAL,
+        chameleon: bool = False,
+        seed: int | None = None,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        if (
+            not isinstance(background, np.ndarray)
+            or background.ndim != 3
+            or background.shape[2] != 3
+            or background.dtype != np.uint8
+        ):
+            raise ValueError("背景画像は3チャネル（BGR）の uint8 でなければなりません")
+        if not objects:
+            raise ValueError("対象画像がありません")
+
+        self._background = background.copy()
+        # 名前の順に並べておくと, 同じ seed で同じ対象が選ばれる（辞書の順番に左右されない）
+        self._objects = {name: objects[name].copy() for name in sorted(objects)}
+        self._difficulty = difficulty
+        self._chameleon = chameleon
+        self._rng = np.random.default_rng(seed)
+        self._clock = clock
+
+        self._correct_count = 0
+        self._hint_count = 0
+        self._start_time = 0.0
+        self._round: Round | None = None
+        self.reset()
+
+    @property
+    def current_round(self) -> Round:
+        """現在のラウンド."""
+        assert self._round is not None
+        return self._round
+
+    @property
+    def stats(self) -> Stats:
+        """現在の記録（REQ-010）. 経過時間は reset() からの秒数."""
+        return Stats(
+            correct_count=self._correct_count,
+            hint_count=self._hint_count,
+            elapsed_seconds=self._clock() - self._start_time,
+        )
+
+    def reset(self) -> None:
+        """記録を 0 にし, 時間の計測を始め直し, 新しいラウンドを作る（REQ-012 AC-012-1）."""
+        self._correct_count = 0
+        self._hint_count = 0
+        self._start_time = self._clock()
+        self._new_round()
+
+    def answer(self, x: int, y: int) -> bool:
+        """元画像の画素座標 (x, y) で回答する（REQ-005, REQ-006）.
+
+        正解範囲の内側（境界を含む）なら正解数を1増やし, 新しいラウンドに切り替えて True.
+        外側なら何も変えずに False.
+        """
+        if not self.current_round.answer_rect.contains(x, y):
+            return False
+        self._correct_count += 1
+        self._new_round()
+        return True
+
+    def _choose_object_name(self) -> str:
+        """ライブラリから対象をランダムに選ぶ. 2枚以上なら直前と別のもの（REQ-006 AC-006-2）."""
+        names = list(self._objects)
+        if self._round is not None and len(names) >= 2:
+            names.remove(self._round.object_name)
+        return names[int(self._rng.integers(len(names)))]
+
+    def _new_round(self) -> None:
+        name = self._choose_object_name()
+        params = sample_params(self._difficulty, self._chameleon, self._rng)
+        self._round = build_round(self._background, name, self._objects[name], params, self._rng)
