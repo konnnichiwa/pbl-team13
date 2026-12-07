@@ -7,11 +7,13 @@ T-051: サイドバー（①〜④）, ゲームの開始, エラー表示（⑫
 T-052: 見本画像（⑤）, 探索画像（⑥）, 記録（⑩）の表示.
 T-053: 探索画像のクリックで回答し（D-05）, 判定メッセージ（⑦）を出す.
 T-054: ヒントボタン（⑧）とヒント画像（⑨）.
+T-055: 保存ボタン（⑪）, ゲーム中の難易度（②）・カメレオン（③）の変更の反映.
 """
 
 from __future__ import annotations
 
 import base64
+from datetime import datetime
 from functools import partial
 from pathlib import Path
 
@@ -81,13 +83,34 @@ def start_game() -> None:
     st.session_state[KEY_GAME] = new_game
 
 
+def on_difficulty_change() -> None:
+    """② 難易度の変更: ゲーム中なら次のラウンドから反映する（REQ-008）."""
+    current = st.session_state.get(KEY_GAME)
+    if current is not None:
+        current.set_difficulty(DIFFICULTY_LABELS[st.session_state[KEY_DIFFICULTY]])
+
+
+def on_chameleon_change() -> None:
+    """③ カメレオンモードの切り替え: ゲーム中なら次のラウンドから反映する（REQ-014）."""
+    current = st.session_state.get(KEY_GAME)
+    if current is not None:
+        current.set_chameleon(st.session_state[KEY_CHAMELEON])
+
+
 def render_sidebar(background_names: list[str]) -> None:
     """サイドバーの①〜④."""
     with st.sidebar:
         st.header("設定")
         st.selectbox("① 背景画像", background_names, key=KEY_BACKGROUND)
-        st.radio("② 難易度", list(DIFFICULTY_LABELS), index=1, key=KEY_DIFFICULTY)
-        st.checkbox("③ カメレオンモード", key=KEY_CHAMELEON)
+        st.radio(
+            "② 難易度",
+            list(DIFFICULTY_LABELS),
+            index=1,
+            key=KEY_DIFFICULTY,
+            on_change=on_difficulty_change,
+        )
+        st.checkbox("③ カメレオンモード", key=KEY_CHAMELEON, on_change=on_chameleon_change)
+        st.caption("②③ の変更は, ゲーム中は次の問題から反映されます.")
         label = "④ リセット" if KEY_GAME in st.session_state else "④ ゲーム開始"
         st.button(
             label,
@@ -253,11 +276,29 @@ def on_hint(kind: game.HintKind) -> None:
     st.session_state[KEY_HINT] = (current.current_round, HINT_LABELS[kind], image)
 
 
+def render_save_button(current: game.Game) -> None:
+    """⑪ 探索画像を PNG で保存（ダウンロード）する（REQ-011）.
+
+    保存するのは探索画像そのもので, ヒントや正解位置の印は含めない（AC-011-2）.
+    """
+    file_name = datetime.now().strftime("kakurenbo_%Y%m%d_%H%M%S.png")
+    st.download_button(
+        "⑪ 探索画像を保存",
+        data=assets.encode_png(current.current_round.search_image),
+        file_name=file_name,
+        mime="image/png",
+        on_click="ignore",
+        width="stretch",
+    )
+
+
 def render_hints(current: game.Game) -> None:
-    """⑧ ヒントボタンと ⑨ ヒント画像. ラウンドが変わったら⑨は出さない."""
-    columns = st.columns(len(HINT_LABELS))
+    """⑧ ヒントボタン, ⑪ 保存ボタンと ⑨ ヒント画像. ラウンドが変わったら⑨は出さない."""
+    columns = st.columns(len(HINT_LABELS) + 1)
     for column, (kind, label) in zip(columns, HINT_LABELS.items()):
         column.button(f"⑧ {label}", on_click=on_hint, args=(kind,), width="stretch")
+    with columns[-1]:
+        render_save_button(current)
 
     hint = st.session_state.get(KEY_HINT)
     if hint is not None and hint[0] is current.current_round:
@@ -267,7 +308,7 @@ def render_hints(current: game.Game) -> None:
 
 
 def render_game(current: game.Game) -> None:
-    """ゲーム中の画面（⑪は T-055 で作る）."""
+    """ゲーム中の画面（⑤〜⑪）."""
     render_sample_and_stats(current)
     render_search_image(current)
     render_result()
