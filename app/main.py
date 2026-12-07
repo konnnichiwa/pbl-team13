@@ -6,6 +6,7 @@
 T-051: サイドバー（①〜④）, ゲームの開始, エラー表示（⑫）.
 T-052: 見本画像（⑤）, 探索画像（⑥）, 記録（⑩）の表示.
 T-053: 探索画像のクリックで回答し（D-05）, 判定メッセージ（⑦）を出す.
+T-054: ヒントボタン（⑧）とヒント画像（⑨）.
 """
 
 from __future__ import annotations
@@ -40,6 +41,12 @@ KEY_DIFFICULTY = "difficulty_label"  # ②で選んだ難易度の表示名
 KEY_CHAMELEON = "chameleon"  # ③の ON / OFF
 KEY_RESULT = "result"  # ⑦に出す判定結果（True: 正解, False: ちがう, None: まだ回答していない）
 KEY_BOARD_COUNT = "board_count"  # ⑥のグラフ部品を作り直した回数（キーに使う）
+KEY_HINT = "hint"  # ⑨に出すヒント: (そのヒントを作ったラウンド, 種類の表示名, BGR 画像)
+
+HINT_LABELS = {
+    game.HintKind.COLOR: "色ヒント",
+    game.HintKind.CONTOUR: "輪郭ヒント",
+}
 
 
 def start_game() -> None:
@@ -51,6 +58,7 @@ def start_game() -> None:
     st.session_state[KEY_ERROR] = None
     st.session_state[KEY_WARNING] = None
     st.session_state[KEY_RESULT] = None
+    st.session_state[KEY_HINT] = None
     try:
         background = assets.load_background(BACKGROUND_DIR / st.session_state[KEY_BACKGROUND])
         objects, failed = assets.load_objects(OBJECT_DIR)
@@ -233,11 +241,37 @@ def render_result() -> None:
         st.error("⑦ ちがいます")
 
 
+def on_hint(kind: game.HintKind) -> None:
+    """⑧ ヒントボタン: ヒント画像を作り, ヒント使用回数を1増やす（REQ-009 AC-009-1, AC-009-3）.
+
+    ボタンの on_click で呼ぶ（⑩のヒント使用回数がすぐ新しくなる）.
+    """
+    current = st.session_state.get(KEY_GAME)
+    if current is None:
+        return
+    image = current.use_hint(kind)
+    st.session_state[KEY_HINT] = (current.current_round, HINT_LABELS[kind], image)
+
+
+def render_hints(current: game.Game) -> None:
+    """⑧ ヒントボタンと ⑨ ヒント画像. ラウンドが変わったら⑨は出さない."""
+    columns = st.columns(len(HINT_LABELS))
+    for column, (kind, label) in zip(columns, HINT_LABELS.items()):
+        column.button(f"⑧ {label}", on_click=on_hint, args=(kind,), width="stretch")
+
+    hint = st.session_state.get(KEY_HINT)
+    if hint is not None and hint[0] is current.current_round:
+        _, label, image = hint
+        st.caption(f"⑨ {label}")
+        st.image(image, channels="BGR")
+
+
 def render_game(current: game.Game) -> None:
-    """ゲーム中の画面（⑧⑨⑪は T-054, T-055 で作る）."""
+    """ゲーム中の画面（⑪は T-055 で作る）."""
     render_sample_and_stats(current)
     render_search_image(current)
     render_result()
+    render_hints(current)
 
 
 def main() -> None:
