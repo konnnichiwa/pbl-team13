@@ -4,12 +4,14 @@
 
 画面の部品の番号①〜⑫は requirements.md 4章の表に対応する.
 T-051: サイドバー（①〜④）, ゲームの開始, エラー表示（⑫）.
+T-052: 見本画像（⑤）, 探索画像（⑥）, 記録（⑩）の表示.
 """
 
 from __future__ import annotations
 
 from pathlib import Path
 
+import cv2
 import streamlit as st
 
 import assets
@@ -92,9 +94,35 @@ def render_messages(no_background: bool) -> None:
         st.warning(st.session_state[KEY_WARNING])
 
 
+SAMPLE_WIDTH = 160  # ⑤ 見本画像の表示幅（px）
+
+
+def render_sample_and_stats(current: game.Game) -> None:
+    """⑤ 見本画像（変形前の対象. REQ-004）と ⑩ 記録（REQ-010）."""
+    sample_col, stats_col = st.columns([1, 2])
+    with sample_col:
+        st.caption("⑤ この対象をさがそう")
+        # 見本は BGRA. 透過を残して表示するため RGBA に直す
+        sample_rgba = cv2.cvtColor(current.current_round.sample, cv2.COLOR_BGRA2RGBA)
+        st.image(sample_rgba, width=SAMPLE_WIDTH)
+    with stats_col:
+        stats = current.stats
+        time_col, correct_col, hint_col = st.columns(3)
+        # 探索時間は操作のたびに更新する（AC-010-1）
+        time_col.metric("⑩ 探索時間", f"{int(stats.elapsed_seconds)} 秒")
+        correct_col.metric("正解数", stats.correct_count)
+        hint_col.metric("ヒント使用回数", stats.hint_count)
+
+
+def render_search_image(current: game.Game) -> None:
+    """⑥ 探索画像."""
+    st.image(current.current_round.search_image, channels="BGR")
+
+
 def render_game(current: game.Game) -> None:
-    """ゲーム中の画面（⑤〜⑪は T-052〜T-055 で作る）."""
-    st.success(f"ゲーム中: 探索対象は {current.current_round.object_name}")
+    """ゲーム中の画面（⑦⑧⑨⑪は T-053〜T-055 で作る）."""
+    render_sample_and_stats(current)
+    render_search_image(current)
 
 
 def main() -> None:
