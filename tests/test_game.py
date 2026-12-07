@@ -6,12 +6,15 @@ T-042: 1回分の問題の作成 build_round（DES-018）.
 T-044: Game の開始・回答・記録（DES-019）.
        対応: REQ-002（AC-002-2）, REQ-005（AC-005-1, AC-005-2）, REQ-006（AC-006-1, AC-006-2）,
        REQ-008（AC-008-2）, REQ-010（AC-010-1, AC-010-2）, REQ-012（AC-012-1）, NFR-003.
+T-046: Game のヒント・設定変更（DES-019）.
+       対応: REQ-008（AC-008-1）, REQ-009（AC-009-1, AC-009-3）, REQ-010（AC-010-2）, REQ-014（AC-014-1）.
 """
 
 import numpy as np
 import pytest
 
 import game
+import hints
 import imaging
 
 # requirements.md v1.0 REQ-008 の表（仕様の値. 実装の DIFFICULTY_TABLE とは独立に書く）
@@ -440,3 +443,98 @@ def test_nfr_003_same_seed_gives_same_game():
         np.testing.assert_array_equal(a.search_image, b.search_image)
         first.answer(*_center(a.answer_rect))
         second.answer(*_center(b.answer_rect))
+
+
+# ---------------------------------------------------------------------------
+# T-046: Game のヒント・設定変更（DES-019）
+# ---------------------------------------------------------------------------
+
+
+def _assert_bgr_image(image):
+    assert isinstance(image, np.ndarray)
+    assert image.ndim == 3 and image.shape[2] == 3
+    assert image.dtype == np.uint8
+
+
+def test_req_009_ac_009_1_color_hint():
+    """REQ-009 AC-009-1: 色ヒントは color_hint と同じ BGR 画像を返し, ヒント使用回数が1増える."""
+    g = _game()
+    r = g.current_round
+    image = g.use_hint(game.HintKind.COLOR)
+    _assert_bgr_image(image)
+    assert image.shape == r.search_image.shape
+    np.testing.assert_array_equal(image, hints.color_hint(r.search_image, r.target_color))
+    assert g.stats.hint_count == 1
+
+
+def test_req_009_ac_009_3_contour_hint():
+    """REQ-009 AC-009-3: 輪郭ヒントは contour_hint と同じ BGR 画像を返し, ヒント使用回数が1増える."""
+    g = _game()
+    r = g.current_round
+    image = g.use_hint(game.HintKind.CONTOUR)
+    _assert_bgr_image(image)
+    np.testing.assert_array_equal(image, hints.contour_hint(r.search_image, r.sample))
+    assert g.stats.hint_count == 1
+
+
+def test_req_010_ac_010_2_hint_count_accumulates_and_round_stays():
+    """REQ-010 AC-010-2: ヒントを使うたびに回数が増え, ラウンドと正解数は変わらない."""
+    g = _game()
+    before = g.current_round
+    g.use_hint(game.HintKind.COLOR)
+    g.use_hint(game.HintKind.CONTOUR)
+    g.use_hint(game.HintKind.COLOR)
+    assert g.stats.hint_count == 3
+    assert g.stats.correct_count == 0
+    assert g.current_round is before
+
+
+def test_req_010_hint_count_kept_after_correct_answer_and_cleared_by_reset():
+    """REQ-010 / REQ-012: ヒント使用回数は正解しても残り, reset で 0 になる."""
+    g = _game()
+    g.use_hint(game.HintKind.COLOR)
+    g.answer(*_center(g.current_round.answer_rect))
+    assert g.stats.hint_count == 1
+    g.reset()
+    assert g.stats.hint_count == 0
+
+
+def test_req_008_set_difficulty_applies_from_next_round():
+    """REQ-008 AC-008-1: set_difficulty は今のラウンドを変えず, 次のラウンドから反映する."""
+    g = _game(difficulty=game.Difficulty.EASY)
+    before = g.current_round
+    g.set_difficulty(game.Difficulty.HARD)
+    assert g.current_round is before
+    assert before.params.angle_deg == 0.0  # かんたんのまま
+
+    hard = REQ_008_TABLE["hard"]
+    for _ in range(10):
+        g.answer(*_center(g.current_round.answer_rect))
+        assert hard["scale"][0] <= g.current_round.params.scale <= hard["scale"][1]
+
+
+def test_req_014_set_chameleon_applies_from_next_round():
+    """REQ-014 AC-014-1: set_chameleon は今のラウンドを変えず, 次のラウンドから反映する."""
+    g = _game()  # ふつう, カメレオン OFF
+    before = g.current_round
+    assert before.params.chameleon_alpha == 0.0
+
+    g.set_chameleon(True)
+    assert g.current_round is before
+    g.answer(*_center(before.answer_rect))
+    assert g.current_round.params.chameleon_alpha == pytest.approx(0.5)
+
+    g.set_chameleon(False)
+    g.answer(*_center(g.current_round.answer_rect))
+    assert g.current_round.params.chameleon_alpha == 0.0
+
+
+def test_req_008_settings_also_apply_after_reset():
+    """REQ-008 / REQ-014: 変更した設定は reset 後のラウンドにも使われる."""
+    g = _game()
+    g.set_difficulty(game.Difficulty.EASY)
+    g.set_chameleon(True)
+    g.reset()
+    p = g.current_round.params
+    assert p.angle_deg == 0.0 and p.hue_shift_deg == 0.0
+    assert p.chameleon_alpha == pytest.approx(0.3)
