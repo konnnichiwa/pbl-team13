@@ -1,20 +1,18 @@
 """ゲーム進行（design.md DES-017〜DES-019）.
 
-T-041: 型（design.md 3章）と難易度の表・変形の値（DES-017）を定義する.
-build_round（DES-018）は T-043, Game（DES-019）は T-045, T-047 で実装する.
+T-041: 型（design.md 3章）と難易度の表・変形の値（DES-017）.
+T-043: 1回分の問題の作成 build_round（DES-018）.
+Game（DES-019）は T-045, T-047 で実装する.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
-from typing import TYPE_CHECKING
-
 import numpy as np
 
-if TYPE_CHECKING:
-    # imaging.Rect は T-021 で実装する. 型注釈にだけ使うので, 実行時には読み込まない.
-    from imaging import Rect
+import imaging
+from imaging import Rect
 
 
 class Difficulty(Enum):
@@ -111,4 +109,43 @@ def sample_params(
         angle_deg=angle_deg,
         hue_shift_deg=hue_shift_deg,
         chameleon_alpha=chameleon_alpha,
+    )
+
+
+def build_round(
+    background: np.ndarray,
+    object_name: str,
+    obj: np.ndarray,
+    params: TransformParams,
+    rng: np.random.Generator,
+) -> Round:
+    """1回分の問題を作る（DES-018. REQ-003, REQ-004, REQ-006, REQ-007, REQ-013, REQ-014, NFR-003）.
+
+    処理順: 変形（DES-007）→ 背景に収まる大きさに縮小（DES-008）→ 位置の決定（DES-009）
+    → 周辺の背景色（DES-010）→ カメレオン（DES-011. alpha > 0 のときだけ）→ 合成（DES-012）
+    → 代表色（DES-013）.
+
+    引数の background と obj は書き換えない. 毎回元の背景に合成するので, 前の対象は残らない（AC-006-3）.
+    imaging.py の ValueError はそのまま上に伝える.
+    """
+    transformed = imaging.transform_object(
+        obj, params.scale, params.angle_deg, params.hue_shift_deg
+    )
+    transformed = imaging.fit_to_background(transformed, background.shape[:2])
+    x, y = imaging.choose_position(transformed.shape[:2], background.shape[:2], rng)
+
+    if params.chameleon_alpha > 0:
+        # 周辺色は合成前の背景から求める（AC-013-2）. 合成予定の範囲は対象画像の大きさそのもの.
+        planned = Rect(x, y, transformed.shape[1], transformed.shape[0])
+        bg_color = imaging.surrounding_color(background, planned)
+        transformed = imaging.apply_chameleon(transformed, bg_color, params.chameleon_alpha)
+
+    search_image, answer_rect = imaging.composite(background, transformed, x, y)
+    return Round(
+        object_name=object_name,
+        sample=obj.copy(),
+        search_image=search_image,
+        answer_rect=answer_rect,
+        params=params,
+        target_color=imaging.mean_color(transformed),
     )
