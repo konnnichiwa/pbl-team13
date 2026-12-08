@@ -320,3 +320,35 @@ def mean_color(obj: np.ndarray) -> tuple[int, int, int]:
 
     average = np.rint(np.mean(opaque_pixels, axis=0)).astype(np.uint8)
     return tuple(int(channel) for channel in average)
+
+
+def dominant_color(
+    obj: np.ndarray,
+    bin_size: int = 32,
+    min_alpha: int = 128,
+) -> tuple[int, int, int]:
+    """REQ-009（DES-021, CR-001）: 透過でない画素で一番多い色を返す.
+
+    アルファ値が min_alpha 以上の画素の色を, B・G・R それぞれ bin_size 刻みの箱に分けて数え,
+    一番画素が多い箱に入る画素の BGR の平均（整数に丸める）を返す.
+    数が同じ箱が複数あるときは, 箱の番号（B, G, R の順に比べる）が小さい方を選ぶ.
+    """
+    if (
+        not isinstance(obj, np.ndarray)
+        or obj.ndim != 3
+        or obj.shape[2] != 4
+        or obj.dtype != np.uint8
+    ):
+        raise ValueError("対象画像は4チャネル（BGRA）の uint8 でなければなりません")
+    pixels = obj[obj[:, :, 3] >= min_alpha][:, :3].astype(np.int64)
+    if pixels.size == 0:
+        raise ValueError("数える画素（アルファ値が min_alpha 以上）がありません")
+
+    bins = pixels // bin_size
+    # np.unique は箱を小さい順に並べ, argmax は同数なら先頭を選ぶので, 同数のときは番号の小さい箱になる
+    _, inverse, counts = np.unique(
+        bins, axis=0, return_inverse=True, return_counts=True
+    )
+    selected = pixels[inverse.reshape(-1) == int(np.argmax(counts))]
+    mean = selected.mean(axis=0)
+    return (int(round(mean[0])), int(round(mean[1])), int(round(mean[2])))
