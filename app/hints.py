@@ -4,7 +4,7 @@ import cv2
 import numpy as np
 
 
-HINT_COLOR_TOLERANCE: float = 40.0
+HINT_COLOR_TOLERANCE: float = 70.0  # CR-001: T-002 の20組で AC-009-2 を満たす値
 
 
 def color_hint(
@@ -71,25 +71,26 @@ def contour_hint(search_image: np.ndarray, sample: np.ndarray) -> np.ndarray:
     search_edges = cv2.Canny(search_gray, 100, 200)
     search_edge_hint = cv2.cvtColor(search_edges, cv2.COLOR_GRAY2BGR)
 
-    alpha = sample[:, :, 3]
+    height = search_image.shape[0]
+    # CR-001: 見本は縦横比を保ったまま探索画像と同じ高さにする（DES-016）
+    sample_width = max(1, round(sample.shape[1] * height / sample.shape[0]))
+    # 先にアルファを拡大縮小してから輪郭を描くと, 線の太さがそろう
+    alpha = cv2.resize(
+        sample[:, :, 3],
+        (sample_width, height),
+        interpolation=cv2.INTER_NEAREST,
+    )
     contours, _ = cv2.findContours(
         alpha,
         cv2.RETR_EXTERNAL,
         cv2.CHAIN_APPROX_SIMPLE,
     )
-    sample_edges = np.zeros((sample.shape[0], sample.shape[1], 3), dtype=np.uint8)
-    cv2.drawContours(sample_edges, contours, -1, (255, 255, 255), 1)
+    sample_edges = np.zeros((height, sample_width, 3), dtype=np.uint8)
+    cv2.drawContours(sample_edges, contours, -1, (255, 255, 255), 2)
 
-    height = search_image.shape[0]
-    sample_width = sample.shape[1]
     search_edge_hint = cv2.resize(
         search_edge_hint,
         (search_image.shape[1], height),
-        interpolation=cv2.INTER_NEAREST,
-    )
-    sample_edges = cv2.resize(
-        sample_edges,
-        (sample_width, height),
         interpolation=cv2.INTER_NEAREST,
     )
 
