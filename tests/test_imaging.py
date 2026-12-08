@@ -402,3 +402,89 @@ def test_req_014_mean_color_rejects_fully_transparent_object() -> None:
 
     with pytest.raises(ValueError):
         imaging.mean_color(obj)
+
+
+# ---------------------------------------------------------------------------
+# T-070: 一番多い色 dominant_color（DES-021, CR-001）
+# ---------------------------------------------------------------------------
+
+
+def _two_color_object(main_bgr, sub_bgr, main_pixels: int, sub_pixels: int) -> np.ndarray:
+    """main_bgr の画素が main_pixels 個, sub_bgr の画素が sub_pixels 個の 1 行の対象."""
+    pixels = [list(main_bgr) + [255]] * main_pixels + [list(sub_bgr) + [255]] * sub_pixels
+    return np.array([pixels], dtype=np.uint8)
+
+
+def test_req_009_dominant_color_single_color_object() -> None:
+    """REQ-009（DES-021）: 1色だけの対象では, その色（±1）を返す."""
+    obj = np.zeros((20, 30, 4), dtype=np.uint8)
+    obj[5:15, 5:25] = (12, 200, 90, 255)
+
+    color = imaging.dominant_color(obj)
+
+    assert all(abs(c - e) <= 1 for c, e in zip(color, (12, 200, 90)))
+
+
+def test_req_009_dominant_color_picks_majority_not_average() -> None:
+    """REQ-009（DES-021）: 2色の対象では, 平均の中間色ではなく画素の多い方の色を返す."""
+    obj = _two_color_object((245, 245, 245), (20, 20, 20), main_pixels=70, sub_pixels=30)
+
+    color = imaging.dominant_color(obj)
+
+    assert all(abs(c - 245) <= 1 for c in color)
+    assert imaging.mean_color(obj) != color  # 平均（灰色）とは違う
+
+
+def test_req_009_dominant_color_ignores_dark_outline() -> None:
+    """REQ-009（DES-021）: 黒い輪郭線に囲まれた赤い円では, 黒ではなく赤を返す."""
+    obj = np.zeros((100, 100, 4), dtype=np.uint8)
+    cv2.circle(obj, (50, 50), 45, (40, 40, 40, 255), -1)
+    cv2.circle(obj, (50, 50), 40, (30, 30, 220, 255), -1)
+
+    color = imaging.dominant_color(obj)
+
+    assert all(abs(c - e) <= 1 for c, e in zip(color, (30, 30, 220)))
+
+
+def test_req_009_dominant_color_ignores_semi_transparent_edge() -> None:
+    """REQ-009（DES-021）: アルファ値が min_alpha（128）未満の画素は数えない."""
+    obj = np.array(
+        [[[10, 200, 10, 255]] * 3 + [[200, 10, 10, 100]] * 10],
+        dtype=np.uint8,
+    )
+
+    color = imaging.dominant_color(obj)
+
+    assert all(abs(c - e) <= 1 for c, e in zip(color, (10, 200, 10)))
+
+
+def test_req_009_dominant_color_averages_within_the_majority_bin() -> None:
+    """REQ-009（DES-021）: 一番多い箱（32 刻み）に入る画素の平均を返す."""
+    obj = np.array(
+        [[[100, 100, 100, 255], [104, 102, 110, 255], [250, 0, 0, 255]]],
+        dtype=np.uint8,
+    )
+
+    assert imaging.dominant_color(obj) == (102, 101, 105)
+
+
+def test_req_009_dominant_color_tie_is_deterministic() -> None:
+    """REQ-009（DES-021）: 数が同じ箱が複数あるときは, 箱の番号が小さい方を選ぶ."""
+    obj = _two_color_object((200, 0, 0), (0, 0, 200), main_pixels=5, sub_pixels=5)
+
+    assert imaging.dominant_color(obj) == (0, 0, 200)
+
+
+@pytest.mark.parametrize(
+    "obj",
+    [
+        np.zeros((4, 4, 3), dtype=np.uint8),
+        np.zeros((4, 4, 4), dtype=np.float32),
+        np.zeros((4, 4, 4), dtype=np.uint8),
+        np.full((4, 4, 4), (10, 10, 10, 127), dtype=np.uint8),
+    ],
+)
+def test_req_009_dominant_color_rejects_invalid_object(obj: np.ndarray) -> None:
+    """REQ-009（DES-021）: 4チャネル uint8 でない, または数える画素がないとき ValueError."""
+    with pytest.raises(ValueError):
+        imaging.dominant_color(obj)
