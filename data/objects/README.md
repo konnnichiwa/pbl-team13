@@ -20,9 +20,12 @@
 
 ```
 A single {対象}, centered, isolated on a plain pure white background,
-flat cartoon illustration with bold dark outlines, bright saturated colors,
-no shadow, no text, no other objects, full object visible, square image.
+flat cartoon illustration, mostly ONE main color, thin outlines or no outlines,
+bright saturated colors, no shadow, no text, no other objects, full object visible, square image.
 ```
+
+「主な色を1つにする」「太い輪郭線を付けない」のは, 色ヒント（REQ-009）のため.
+色ヒントは対象の色の平均を使うので, 色が多い対象や黒い輪郭線が太い対象では, 平均がどの部分とも違う色になり, ヒントに対象がほとんど残らない（T-002 で確認. 時計・車・鍵で 3〜5%）.
 
 {対象} に入れる例: a red apple / a yellow star / a golden key / an orange fish / a wall clock / a red toy car /
 a blue coffee mug / a red umbrella / a cartoon cat face / a person standing / a purple balloon / a golden crown /
