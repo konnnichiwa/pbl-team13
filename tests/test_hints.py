@@ -129,3 +129,49 @@ def test_req_009_contour_hint_solid_search_has_black_edge_area():
         result[:, :search_image.shape[1]],
         np.zeros_like(search_image),
     )
+
+
+# ---------------------------------------------------------------------------
+# T-072: 許容範囲と輪郭ヒントの縦横比（DES-014, DES-016, CR-001）
+# ---------------------------------------------------------------------------
+
+
+def test_req_009_hint_color_tolerance_is_70():
+    """REQ-009（DES-014, CR-001）: 色ヒントの許容範囲は 70（AC-009-2 を満たす値）."""
+    assert hints.HINT_COLOR_TOLERANCE == 70.0
+
+
+@pytest.mark.parametrize(
+    ("search_hw", "sample_hw"),
+    [
+        ((100, 60), (20, 80)),  # 横長の見本
+        ((40, 50), (80, 20)),  # 縦長の見本
+        ((90, 120), (30, 30)),  # 正方形の見本
+    ],
+    ids=["wide", "tall", "square"],
+)
+def test_req_009_contour_hint_keeps_sample_aspect_ratio(search_hw, sample_hw):
+    """REQ-009（DES-016, CR-001）: 見本部分の幅は round(見本の幅 × 探索画像の高さ / 見本の高さ)."""
+    search_image = np.zeros((*search_hw, 3), dtype=np.uint8)
+    sample = np.zeros((*sample_hw, 4), dtype=np.uint8)
+    sample[:, :, 3] = 255
+    expected_sample_width = max(1, round(sample_hw[1] * search_hw[0] / sample_hw[0]))
+
+    result = hints.contour_hint(search_image, sample)
+
+    assert result.shape == (search_hw[0], search_hw[1] + expected_sample_width, 3)
+
+
+def test_req_009_contour_hint_square_sample_outline_stays_square():
+    """REQ-009（DES-016, CR-001）: 正方形の見本の輪郭は, 縦に伸びずに正方形のまま."""
+    search_image = np.zeros((200, 300, 3), dtype=np.uint8)
+    sample = np.zeros((40, 40, 4), dtype=np.uint8)
+    sample[5:35, 5:35, 3] = 255
+
+    result = hints.contour_hint(search_image, sample)
+
+    sample_part = result[:, search_image.shape[1]:].max(axis=2)
+    ys, xs = np.nonzero(sample_part)
+    outline_height = ys.max() - ys.min() + 1
+    outline_width = xs.max() - xs.min() + 1
+    assert abs(outline_width / outline_height - 1.0) <= 0.1
