@@ -1,8 +1,8 @@
 # トレーサビリティ表: AIかくれんぼ
 
-- バージョン: v0.1
-- 作成日: 2026-12-02
-- 対応: requirements.md v1.0 / design.md v0.1 / tasks.md v0.3
+- バージョン: v0.2
+- 作成日: 2026-12-02（最終更新: 2026-12-08）
+- 対応: requirements.md v1.1 / design.md v0.2 / tasks.md v0.5
 
 | REQ / NFR | AC | DES | タスク | 担当者 | テスト関数 / 手動テストNo | 変更要求 |
 |-----------|----|-----|--------|--------|---------------------------|----------|
@@ -37,12 +37,47 @@
 | REQ-014 | — | DES-011 | T-026, T-027 | 横山 | `test_req_014_apply_chameleon_rejects_alpha_outside_unit_interval` | — |
 | REQ-009, REQ-014 | — | DES-013 | T-026, T-027 | 横山 | `test_req_014_mean_color_averages_non_transparent_bgr_pixels`, `test_req_014_mean_color_rejects_fully_transparent_object` | — |
 
+| REQ-009 | AC-009-1, AC-009-2, AC-009-4 | DES-014, DES-015 | T-030, T-031 | 笠松 | `test_req_009_color_hint_keeps_pixels_matching_target_color`, `test_req_009_color_hint_turns_distant_colors_black`, `test_req_009_color_hint_preserves_image_dimensions_and_dtype`, `test_req_009_color_hint_does_not_draw_answer_location_marker`, `test_req_009_color_hint_does_not_add_answer_marker`, `test_req_009_color_hint_rejects_non_bgr_image_shapes` | — |
+| REQ-009 | AC-009-3, AC-009-4 | DES-016 | T-032, T-033 | 笠松 | `test_req_009_contour_hint_keeps_search_height_and_adds_sample_width`, `test_req_009_contour_hint_solid_search_has_black_edge_area` | — |
+| REQ-009 | AC-009-2 | DES-014 | T-072, T-073 | 笠松 | `test_req_009_hint_color_tolerance_is_70` | CR-001 |
+| REQ-009 | AC-009-3 | DES-016 | T-072, T-073 | 笠松 | `test_req_009_contour_hint_keeps_sample_aspect_ratio`, `test_req_009_contour_hint_square_sample_outline_stays_square` | CR-001 |
+| REQ-009 | AC-009-2 | DES-021 | T-070, T-071 | 横山 | `test_req_009_dominant_color_single_color_object`, `test_req_009_dominant_color_picks_majority_not_average`, `test_req_009_dominant_color_ignores_dark_outline`, `test_req_009_dominant_color_ignores_semi_transparent_edge`, `test_req_009_dominant_color_averages_within_the_majority_bin`, `test_req_009_dominant_color_tie_is_deterministic`, `test_req_009_dominant_color_rejects_invalid_object` | CR-001 |
+| REQ-008 | AC-008-1 | DES-017 | T-040, T-041 | 佐久間 | `test_req_008_ac_008_1_values_within_table_range`, `test_req_008_ac_008_1_values_are_random_within_range`, `test_req_008_difficulty_enum_values`, `test_req_008_table_has_all_difficulties`, `test_req_008_returns_transform_params` | — |
+| REQ-014 | AC-014-1 | DES-017 | T-040, T-041 | 佐久間 | `test_req_014_ac_014_1_chameleon_off_alpha_is_zero`, `test_req_014_chameleon_on_alpha_matches_table` | — |
+| NFR-003 | — | DES-017 | T-040, T-041 | 佐久間 | `test_req_008_same_seed_gives_same_values` | — |
+| REQ-004 | AC-004-1 | DES-018 | T-042, T-043 | 佐久間 | `test_req_004_ac_004_1_sample_is_untransformed_object`, `test_req_004_sample_is_a_copy` / M-05 | — |
+| REQ-003 | AC-003-1, AC-003-4 | DES-018 | T-042, T-043 | 佐久間 | `test_req_003_answer_rect_inside_background`, `test_req_003_ac_003_4_large_object_fits_inside_background`, `test_req_003_object_is_drawn_inside_answer_rect`, `test_req_003_round_keeps_name_and_params` | — |
+| NFR-003 | — | DES-018, DES-019 | T-042〜T-045 | 佐久間 | `test_nfr_003_same_seed_gives_same_round`, `test_nfr_003_same_seed_gives_same_game` | — |
+| REQ-006 | AC-006-3 | DES-018 | T-042, T-043 | 佐久間 | `test_req_006_ac_006_3_background_is_not_modified`, `test_req_006_ac_006_3_previous_object_does_not_remain` | — |
+| REQ-014 | AC-014-3 | DES-018 | T-042, T-043 | 佐久間 | `test_req_014_chameleon_makes_target_color_closer_to_surrounding`, `test_req_014_target_color_is_object_mean_color_without_chameleon` | — |
+| REQ-009 | AC-009-2 | DES-018, DES-021 | T-074, T-075 | 佐久間 | `test_req_009_target_color_is_dominant_not_average`, `test_req_009_target_color_matches_dominant_color_of_transformed_object` | CR-001 |
+| REQ-002 | AC-002-1, AC-002-2 | DES-019 | T-044, T-045 | 佐久間 | `test_req_002_ac_002_1_first_round_uses_object_from_library`, `test_req_002_ac_002_2_empty_objects_raises`, `test_req_002_invalid_background_raises` / M-04 | — |
+| REQ-005 | AC-005-1, AC-005-2 | DES-019 | T-044, T-045 | 佐久間 | `test_req_005_ac_005_1_correct_answer`, `test_req_005_ac_005_1_rect_boundary_is_correct`, `test_req_005_ac_005_2_wrong_answer` / M-07, M-08 | — |
+| REQ-006 | AC-006-1, AC-006-2 | DES-019 | T-044, T-045 | 佐久間 | `test_req_005_ac_005_1_correct_answer`, `test_req_006_ac_006_2_next_object_differs`, `test_req_006_single_object_can_repeat` / M-07 | — |
+| REQ-008 | AC-008-2 | DES-019 | T-044, T-045 | 佐久間 | `test_req_008_ac_008_2_default_difficulty_is_normal` | — |
+| REQ-010 | AC-010-1, AC-010-2 | DES-019 | T-044〜T-047 | 佐久間 | `test_req_010_initial_stats_are_zero`, `test_req_010_ac_010_1_elapsed_seconds_follow_clock`, `test_req_010_ac_010_2_hint_count_accumulates_and_round_stays`, `test_req_010_hint_count_kept_after_correct_answer_and_cleared_by_reset` / M-06 | — |
+| REQ-012 | AC-012-1 | DES-019 | T-044, T-045 | 佐久間 | `test_req_012_ac_012_1_reset_clears_stats_and_makes_new_round` / M-12 | — |
+| REQ-009 | AC-009-1, AC-009-3 | DES-019 | T-046, T-047 | 佐久間 | `test_req_009_ac_009_1_color_hint`, `test_req_009_ac_009_3_contour_hint` / M-09 | — |
+| REQ-008, REQ-014 | AC-008-1, AC-014-1 | DES-019 | T-046, T-047 | 佐久間 | `test_req_008_set_difficulty_applies_from_next_round`, `test_req_014_set_chameleon_applies_from_next_round`, `test_req_008_settings_also_apply_after_reset` / M-11 | — |
+| REQ-005 | AC-005-3 | DES-018 | T-002, T-060 | 佐久間 | `test_req_005_ac_005_3_judgement_on_20_pairs`（5通り × 20組） | — |
+| REQ-009 | AC-009-2 | DES-015, DES-018, DES-021 | T-002, T-060 | 佐久間 | `test_req_009_ac_009_2_color_hint_keeps_object_on_20_pairs`（5通り × 20組） | CR-001 |
+| REQ-001 | AC-001-1, AC-001-2, AC-001-3 | DES-020 | T-051 | 佐久間 | M-01, M-02, M-03 | — |
+| REQ-005 | — | DES-020 | T-050, T-053 | 佐久間 | M-07, M-08（クリックでの指定. D-05） | — |
+| REQ-011 | AC-011-1, AC-011-2 | DES-005, DES-020 | T-055 | 佐久間 | M-10 | — |
+| NFR-001 | — | 全 DES | T-062 | 全員 | Windows / macOS での `python -m pytest` と起動（未実施） | — |
+| NFR-002 | — | DES-007〜DES-016 | T-063 | 全員 | M-13 | — |
+| NFR-004 | AC-001-2, AC-001-3, AC-002-2 | DES-020 | T-051 | 佐久間 | M-02, M-03, M-04（画面で異常終了しないことを確認） | — |
+
 ## 抜け・食い違いの確認
 - 対応するテストがない AC: NFR-004のAC-001-2, AC-001-3, AC-002-2について, 本表のテストはassets.pyの単体動作のみを確認し, 画面表示・異常終了防止までは検証しない. 他担当範囲のACは未評価.
+- NFR-004 の画面での確認: M-02〜M-04 で確認した（Linux の自動ブラウザ. 2026-12-08）. Windows / macOS は未実施.
 - どの REQ にも対応しないテスト・公開関数: 担当範囲では確認なし.
+- **テストが実行されていない**: tests/test_hints.py に同じ名前のテスト関数が2組ある（`test_req_009_color_hint_keeps_pixels_matching_target_color`, `test_req_009_color_hint_preserves_image_dimensions_and_dtype`）. Python では後の定義が前の定義を上書きするため, 先に書いた2つは実行されない. 名前を変える必要がある（hints.py の担当. 2026-12-08 発見）
+- **import の書き方の不一致**: tests/test_hints.py は `import app.hints`, 他のテストは `import hints`（pytest.ini の `pythonpath = app`）. どちらも動くが, 同じモジュールが別の名前で2回読み込まれる
 - 仕様と実装が食い違っている可能性がある箇所: 担当範囲では確認なし. 他担当範囲は未評価.
 
 ## 変更履歴
 | バージョン | 日付 | 変更内容 |
 |------------|------|----------|
 | v0.1 | 2026-12-02 | T-010〜T-013, T-020〜T-027 のトレーサビリティを記載 |
+| v0.2 | 2026-12-08 | T-030〜T-055, T-060, CR-001（T-070〜T-075）, 手動テスト M-01〜M-13 の対応を追記. 抜け・食い違いを追記 |
