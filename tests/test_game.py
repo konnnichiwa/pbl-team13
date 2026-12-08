@@ -8,6 +8,7 @@ T-044: Game の開始・回答・記録（DES-019）.
        REQ-008（AC-008-2）, REQ-010（AC-010-1, AC-010-2）, REQ-012（AC-012-1）, NFR-003.
 T-046: Game のヒント・設定変更（DES-019）.
        対応: REQ-008（AC-008-1）, REQ-009（AC-009-1, AC-009-3）, REQ-010（AC-010-2）, REQ-014（AC-014-1）.
+T-074: 代表色を一番多い色にする（DES-018, DES-021, CR-001）. 対応: REQ-009.
 """
 
 import numpy as np
@@ -538,3 +539,42 @@ def test_req_008_settings_also_apply_after_reset():
     p = g.current_round.params
     assert p.angle_deg == 0.0 and p.hue_shift_deg == 0.0
     assert p.chameleon_alpha == pytest.approx(0.3)
+
+
+# ---------------------------------------------------------------------------
+# T-074: 代表色を一番多い色にする（DES-018, DES-021, CR-001）
+# ---------------------------------------------------------------------------
+
+WHITE = (245, 245, 245)
+BLACK = (20, 20, 20)
+
+
+def _white_with_black_band():
+    """白い部分が約7割, 黒い部分が約3割の対象（BGRA）. 平均は灰色になる."""
+    obj = np.zeros((60, 60, 4), dtype=np.uint8)
+    obj[:, :] = (*WHITE, 255)
+    obj[:18, :] = (*BLACK, 255)
+    return obj
+
+
+def test_req_009_target_color_is_dominant_not_average():
+    """REQ-009（DES-018, CR-001）: target_color は平均の灰色ではなく, 一番多い色（白）."""
+    obj = _white_with_black_band()
+
+    round_ = _build(obj=obj, params=_params())
+
+    assert _color_distance(round_.target_color, WHITE) <= 2.0
+    assert _color_distance(round_.target_color, imaging.mean_color(obj)) > 30.0
+
+
+def test_req_009_target_color_matches_dominant_color_of_transformed_object():
+    """REQ-009（DES-018, CR-001）: 色相を変えたときも, 変形後の対象の一番多い色になる."""
+    obj = np.zeros((60, 60, 4), dtype=np.uint8)
+    obj[:, :] = (30, 30, 220, 255)  # 赤
+    obj[:15, :] = (*BLACK, 255)
+    params = _params(hue_shift_deg=120.0)
+
+    round_ = _build(obj=obj, params=params)
+
+    transformed = imaging.transform_object(obj, 1.0, 0.0, 120.0)
+    assert round_.target_color == imaging.dominant_color(transformed)
