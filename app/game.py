@@ -127,7 +127,7 @@ def build_round(
 
     処理順: 変形（DES-007）→ 背景に収まる大きさに縮小（DES-008）→ 位置の決定（DES-009）
     → 周辺の背景色（DES-010）→ カメレオン（DES-011. alpha > 0 のときだけ）→ 合成（DES-012）
-    → 代表色（DES-013）.
+    → 代表色（DES-021. 一番多い色. CR-001 で平均 DES-013 から変更）.
 
     引数の background と obj は書き換えない. 毎回元の背景に合成するので, 前の対象は残らない（AC-006-3）.
     imaging.py の ValueError はそのまま上に伝える.
@@ -151,7 +151,7 @@ def build_round(
         search_image=search_image,
         answer_rect=answer_rect,
         params=params,
-        target_color=imaging.mean_color(transformed),
+        target_color=imaging.dominant_color(transformed),
     )
 
 
