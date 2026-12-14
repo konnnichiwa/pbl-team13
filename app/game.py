@@ -6,6 +6,7 @@ T-045: Game の開始・回答・記録（DES-019 の前半）.
 T-047: Game のヒント・設定変更（DES-019 の後半）.
 T-081: クリア判定（DES-019, DES-022. CR-002）.
 T-091: 難易度の表の邪魔画像の数（DES-017. CR-003）.
+T-093: 邪魔画像の合成と正解の形（DES-018, DES-023. CR-003）.
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum
+import cv2
 import numpy as np
 
 import hints
@@ -58,6 +60,9 @@ class Round:
     answer_rect: Rect
     params: TransformParams
     target_color: tuple[int, int, int]  # 合成後の対象の代表色. BGR
+    visible_mask: np.ndarray  # 対象の見えている画素（bool, H×W. CR-003）
+    answer_mask: np.ndarray  # 正解の形 = visible_mask を ANSWER_TOLERANCE_PX 広げたもの（bool, H×W）
+    distractors: tuple[tuple[str, Rect], ...]  # 合成した邪魔画像の名前と位置（描いた順）
 
 
 @dataclass
@@ -71,6 +76,12 @@ class Stats:
 
 # クリアに必要な正解数（DES-022. REQ-015）. 変えるときはここだけを直す.
 CLEAR_GOAL: int = 10
+
+# 邪魔画像と判定の定数（DES-023. CR-003）
+MAX_HIDDEN_RATIO: float = 0.3  # 対象の透過でない画素が邪魔画像に隠れてよい割合の上限（AC-016-3）
+ANSWER_TOLERANCE_PX: int = 6  # 正解の形を広げる幅（クリック位置の誤差. REQ-005）
+DISTRACTOR_TRIES: int = 10  # 上の層の邪魔画像の位置を選び直す回数
+COVER_ALPHA: int = 128  # 邪魔画像のアルファ値がこれ以上なら, その下の対象は隠れたとみなす
 
 # requirements.md REQ-008 の表（DES-017）. 数値を変えるとき（TBD-02）はここだけを直す.
 # キー名は TransformParams の項目名と同じにする（"distractors" だけは distractor_count に入れる. CR-003）. 範囲は (下限, 上限), 1つの値のものは (値, 値).
@@ -128,12 +139,21 @@ def sample_params(
     )
 
 
+def _placed_mask(obj: np.ndarray, x: int, y: int, shape: tuple[int, int], min_alpha: int) -> np.ndarray:
+    """背景の大きさ（shape）の bool 配列で, (x, y) に置いた obj のアルファ値が min_alpha 以上の画素."""
+    mask = np.zeros(shape, dtype=bool)
+    h, w = obj.shape[:2]
+    mask[y : y + h, x : x + w] = obj[:, :, 3] >= min_alpha
+    return mask
+
+
 def build_round(
     background: np.ndarray,
     object_name: str,
     obj: np.ndarray,
     params: TransformParams,
     rng: np.random.Generator,
+    distractors: dict[str, np.ndarray] | None = None,
 ) -> Round:
     """1回分の問題を作る（DES-018. REQ-003, REQ-004, REQ-006, REQ-007, REQ-013, REQ-014, NFR-003）.
 
@@ -143,6 +163,11 @@ def build_round(
 
     引数の background と obj は書き換えない. 毎回元の背景に合成するので, 前の対象は残らない（AC-006-3）.
     imaging.py の ValueError はそのまま上に伝える.
+
+    邪魔画像（CR-003. REQ-016）: distractors（対象以外の画像）から params.distractor_count 個を作る.
+    約半分は対象の上の層に描き, 対象が隠れる割合が MAX_HIDDEN_RATIO を超えないように位置を選ぶ.
+    合成の順は「下の層の邪魔画像 → 対象 → 上の層の邪魔画像」.
+    visible_mask は対象の見えている画素, answer_mask はそれを ANSWER_TOLERANCE_PX 広げた正解の形（REQ-005）.
     """
     transformed = imaging.transform_object(
         obj, params.scale, params.angle_deg, params.hue_shift_deg
@@ -156,7 +181,50 @@ def build_round(
         bg_color = imaging.surrounding_color(background, planned)
         transformed = imaging.apply_chameleon(transformed, bg_color, params.chameleon_alpha)
 
-    search_image, answer_rect = imaging.composite(background, transformed, x, y)
+    shape = background.shape[:2]
+    target_mask = _placed_mask(transformed, x, y, shape, min_alpha=1)
+    max_hidden = MAX_HIDDEN_RATIO * np.count_nonzero(target_mask)
+    covered = np.zeros(shape, dtype=bool)
+    below: list[tuple[str, np.ndarray, int, int]] = []
+    above: list[tuple[str, np.ndarray, int, int]] = []
+
+    # 対象と同じ画像は使わない（AC-016-2）. 名前の順に並べて, 同じ種で同じ結果にする（AC-016-5）
+    pool = {name: image for name, image in (distractors or {}).items() if name != object_name}
+    names = sorted(pool)
+    if names and params.distractor_count > 0:
+        difficulty = params.difficulty or Difficulty.NORMAL
+        for _ in range(params.distractor_count):
+            name = names[int(rng.integers(len(names)))]
+            dp = sample_params(difficulty, False, rng)
+            piece = imaging.transform_object(pool[name], dp.scale, dp.angle_deg, dp.hue_shift_deg)
+            piece = imaging.fit_to_background(piece, shape)
+            put_above = bool(rng.random() < 0.5)
+            dx, dy = imaging.choose_position(piece.shape[:2], shape, rng)
+            if put_above:
+                for _try in range(DISTRACTOR_TRIES):
+                    cover = _placed_mask(piece, dx, dy, shape, min_alpha=COVER_ALPHA)
+                    if np.count_nonzero((covered | cover) & target_mask) <= max_hidden:
+                        covered |= cover
+                        break
+                    dx, dy = imaging.choose_position(piece.shape[:2], shape, rng)
+                else:
+                    put_above = False  # 隠しすぎるので下の層に置く（AC-016-3）
+            (above if put_above else below).append((name, piece, dx, dy))
+
+    search_image = background
+    placed: list[tuple[str, Rect]] = []
+    for name, piece, dx, dy in below:
+        search_image, rect = imaging.composite(search_image, piece, dx, dy)
+        placed.append((name, rect))
+    search_image, answer_rect = imaging.composite(search_image, transformed, x, y)
+    for name, piece, dx, dy in above:
+        search_image, rect = imaging.composite(search_image, piece, dx, dy)
+        placed.append((name, rect))
+
+    visible_mask = target_mask & ~covered
+    size = 2 * ANSWER_TOLERANCE_PX + 1
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (size, size))
+    answer_mask = cv2.dilate(visible_mask.astype(np.uint8), kernel) > 0
     return Round(
         object_name=object_name,
         sample=obj.copy(),
@@ -164,6 +232,9 @@ def build_round(
         answer_rect=answer_rect,
         params=params,
         target_color=imaging.dominant_color(transformed),
+        visible_mask=visible_mask,
+        answer_mask=answer_mask,
+        distractors=tuple(placed),
     )
 
 
