@@ -2,10 +2,14 @@
 
 対応: REQ-005（AC-005-3）, REQ-009（AC-009-2） / DES-015, DES-018, DES-021.
 data/test_images/pairs.csv の20組を, 難易度とカメレオンの5通りで確かめる（tasks.md T-060, CR-001）.
+T-094（CR-003）: 邪魔画像あり（テスト用の対象のうち, 探す対象以外を使う）. 判定は正解の形（answer_mask）,
+色ヒントは対象の見えている画素（visible_mask）で数える（requirements.md v1.3）.
 """
 
 import csv
 from pathlib import Path
+
+import cv2
 
 import numpy as np
 import pytest
@@ -13,7 +17,6 @@ import pytest
 import assets
 import game
 import hints
-import imaging
 
 TEST_IMAGES = Path(__file__).resolve().parent.parent / "data" / "test_images"
 
@@ -32,66 +35,58 @@ FAR = 10  # 正解範囲から離す距離（px）. AC-005-3
 
 @pytest.fixture(scope="module")
 def pairs():
-    """pairs.csv の20組を (背景, 対象の名前, 対象, 種) のリストで返す."""
+    """pairs.csv の20組を (背景, 対象の名前, 対象, 種, 邪魔画像に使う画像) のリストで返す."""
     objects, failed = assets.load_objects(TEST_IMAGES / "objects")
     assert failed == []
     rows = []
     with open(TEST_IMAGES / "pairs.csv", encoding="utf-8", newline="") as f:
         for row in csv.DictReader(f):
             background = assets.load_background(TEST_IMAGES / "backgrounds" / row["background"])
-            rows.append((background, row["object"], objects[row["object"]], int(row["seed"])))
+            others = {name: image for name, image in objects.items() if name != row["object"]}
+            rows.append((background, row["object"], objects[row["object"]], int(row["seed"]), others))
     assert len(rows) == 20
     return rows
 
 
-def _build(background, name, obj, seed, difficulty, chameleon):
-    """種から変形の値を決めて1回分の問題を作る（変形の値も返す）."""
+def _build(background, name, obj, seed, difficulty, chameleon, others):
+    """種から変形の値を決めて, 邪魔画像つきの1回分の問題を作る."""
     rng = np.random.default_rng(seed)
     params = game.sample_params(difficulty, chameleon, rng)
-    return game.build_round(background, name, obj, params, rng)
+    return game.build_round(background, name, obj, params, rng, distractors=others)
 
 
-def _object_mask(round_, obj, background_shape):
-    """探索画像の中で, 合成した対象の透過でない画素（A > 0）の位置."""
-    p = round_.params
-    transformed = imaging.transform_object(obj, p.scale, p.angle_deg, p.hue_shift_deg)
-    transformed = imaging.fit_to_background(transformed, background_shape[:2])
-    rect = round_.answer_rect
-    assert transformed.shape[:2] == (rect.h, rect.w)  # 正解範囲 = 対象を囲む最小の長方形
-    mask = np.zeros(background_shape[:2], dtype=bool)
-    mask[rect.y : rect.y + rect.h, rect.x : rect.x + rect.w] = transformed[:, :, 3] > 0
-    return mask
+def _nearest(mask, cx, cy):
+    """mask が True の画素のうち, (cx, cy) に最も近い画素の座標."""
+    ys, xs = np.nonzero(mask)
+    i = int(np.argmin((xs - cx) ** 2 + (ys - cy) ** 2))
+    return int(xs[i]), int(ys[i])
 
 
 @pytest.mark.parametrize(("difficulty", "chameleon"), CONDITIONS, ids=CONDITION_IDS)
 def test_req_005_ac_005_3_judgement_on_20_pairs(pairs, difficulty, chameleon):
-    """REQ-005 AC-005-3: 20組中20組で, 正解範囲の中心は正解, 範囲から 10 px 以上離れた位置は不正解."""
+    """REQ-005 AC-005-3（v1.3）: 20組中20組で, 見えている画素のうち中心に最も近い画素は正解,
+    見えている画素から 10 px 以上離れた画素のうち中心に最も近い画素は不正解（邪魔画像あり）."""
     passed = 0
-    for background, name, obj, seed in pairs:
-        round_ = _build(background, name, obj, seed, difficulty, chameleon)
+    for background, name, obj, seed, others in pairs:
+        round_ = _build(background, name, obj, seed, difficulty, chameleon, others)
         rect = round_.answer_rect
-        height, width = background.shape[:2]
         cx, cy = rect.x + rect.w // 2, rect.y + rect.h // 2
-        far_points = [
-            (rect.x - FAR, cy),
-            (rect.x + rect.w - 1 + FAR, cy),
-            (cx, rect.y - FAR),
-            (cx, rect.y + rect.h - 1 + FAR),
-        ]
-        far_points = [(x, y) for x, y in far_points if 0 <= x < width and 0 <= y < height]
-        assert far_points, "画像の中に正解範囲から離れた点がない"
-        if rect.contains(cx, cy) and not any(rect.contains(x, y) for x, y in far_points):
+        hit = _nearest(round_.visible_mask, cx, cy)
+        kernel = np.ones((2 * FAR + 1, 2 * FAR + 1), dtype=np.uint8)
+        far = cv2.dilate(round_.visible_mask.astype(np.uint8), kernel) == 0  # 10 px 以上離れた画素
+        miss = _nearest(far, cx, cy)
+        if round_.answer_mask[hit[1], hit[0]] and not round_.answer_mask[miss[1], miss[0]]:
             passed += 1
     assert passed == 20
 
 
 @pytest.mark.parametrize(("difficulty", "chameleon"), CONDITIONS, ids=CONDITION_IDS)
 def test_req_009_ac_009_2_color_hint_keeps_object_on_20_pairs(pairs, difficulty, chameleon):
-    """REQ-009 AC-009-2: 色ヒントで対象の透過でない画素の 50% 以上が残る組が, 20組中18組以上."""
+    """REQ-009 AC-009-2（v1.3）: 色ヒントで対象の見えている画素の 50% 以上が残る組が, 20組中18組以上（邪魔画像あり）."""
     ratios = []
-    for background, name, obj, seed in pairs:
-        round_ = _build(background, name, obj, seed, difficulty, chameleon)
-        mask = _object_mask(round_, obj, background.shape)
+    for background, name, obj, seed, others in pairs:
+        round_ = _build(background, name, obj, seed, difficulty, chameleon, others)
+        mask = round_.visible_mask  # 対象の見えている画素（v1.3）
         hint = hints.color_hint(round_.search_image, round_.target_color)
         kept = hint.sum(axis=2) > 0
         ratios.append((kept & mask).sum() / mask.sum())

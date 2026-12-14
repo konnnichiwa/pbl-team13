@@ -12,6 +12,7 @@ T-074: 代表色を一番多い色にする（DES-018, DES-021, CR-001）. 対�
 T-080: クリア判定（DES-019, DES-022, CR-002）. 対応: REQ-015（AC-015-1〜3）, REQ-010（AC-010-1）.
 T-090: 難易度の表の邪魔画像の数（DES-017, CR-003）. 対応: REQ-008, REQ-016.
 T-092: 邪魔画像の合成と正解の形（DES-018, DES-023, CR-003）. 対応: REQ-005, REQ-016（AC-016-1〜5）.
+T-094: 対象の形で判定する Game.answer（DES-019, CR-003）. 対応: REQ-005（AC-005-1, AC-005-2）, REQ-016.
 """
 
 import cv2
@@ -309,9 +310,20 @@ def _center(rect):
     return rect.x + rect.w // 2, rect.y + rect.h // 2
 
 
+def _hit(round_):
+    """対象の見えている画素のうち, 正解範囲の中心に最も近い画素（必ず正解になる位置. CR-003）.
+
+    邪魔画像が対象の一部を隠すことがあるので, 正解範囲の中心ではなく, 見えている画素をクリックする.
+    """
+    cx, cy = _center(round_.answer_rect)
+    ys, xs = np.nonzero(round_.visible_mask)
+    i = int(np.argmin((xs - cx) ** 2 + (ys - cy) ** 2))
+    return int(xs[i]), int(ys[i])
+
+
 def _answer_and_continue(g):
     """正解範囲の中心で回答する. 10問でクリア（REQ-015）したら reset して続ける."""
-    assert g.answer(*_center(g.current_round.answer_rect))
+    assert g.answer(*_hit(g.current_round))
     if g.is_cleared:
         g.reset()
 
@@ -380,19 +392,34 @@ def test_req_005_ac_005_1_correct_answer():
     """REQ-005 AC-005-1, REQ-006 AC-006-1: 正解範囲の中心で True, 正解数 +1, 新しいラウンドになる."""
     g = _game()
     before = g.current_round
-    assert g.answer(*_center(before.answer_rect)) is True
+    assert g.answer(*_hit(before)) is True
     assert g.stats.correct_count == 1
     assert g.current_round is not before
 
 
-def test_req_005_ac_005_1_rect_boundary_is_correct():
-    """REQ-005 AC-005-1: 正解範囲の境界（左上・右下の画素）も正解."""
+def test_req_005_ac_005_1_shape_boundary_is_correct():
+    """REQ-005 AC-005-1（v1.3）: 正解の形（answer_mask）の端の画素も正解."""
     g = _game()
-    rect = g.current_round.answer_rect
-    assert g.answer(rect.x, rect.y) is True
-    rect = g.current_round.answer_rect
-    assert g.answer(rect.x + rect.w - 1, rect.y + rect.h - 1) is True
+    ys, xs = np.nonzero(g.current_round.answer_mask)
+    i = int(np.argmin(xs))
+    assert g.answer(int(xs[i]), int(ys[i])) is True
+    ys, xs = np.nonzero(g.current_round.answer_mask)
+    i = int(np.argmax(ys))
+    assert g.answer(int(xs[i]), int(ys[i])) is True
     assert g.stats.correct_count == 2
+
+
+def test_req_005_ac_005_2_rect_corner_outside_shape_is_wrong():
+    """REQ-005 AC-005-2（v1.3）: 正解範囲（長方形）の中でも, 正解の形の外（円の外の角）は不正解."""
+    g = _game(difficulty=game.Difficulty.EASY)
+    round_ = g.current_round
+    rect = round_.answer_rect
+    corner = (rect.x, rect.y)
+    assert rect.contains(*corner)
+    assert not round_.answer_mask[corner[1], corner[0]]
+    assert g.answer(*corner) is False
+    assert g.stats.correct_count == 0
+    assert g.current_round is round_
 
 
 def test_req_005_ac_005_2_wrong_answer():
@@ -416,7 +443,7 @@ def test_req_006_ac_006_2_next_object_differs():
 def test_req_006_single_object_can_repeat():
     """REQ-006: 対象が1枚だけでも, 正解後に新しいラウンドを作れる."""
     g = _game(objects=_objects(1))
-    assert g.answer(*_center(g.current_round.answer_rect)) is True
+    assert g.answer(*_hit(g.current_round)) is True
     assert g.current_round.object_name == "obj0.png"
 
 
@@ -432,7 +459,7 @@ def test_req_012_ac_012_1_reset_clears_stats_and_makes_new_round():
     """REQ-012 AC-012-1: reset で正解数・ヒント使用回数・経過時間が 0 になり, 新しいラウンドになる."""
     clock = FakeClock(now=100.0)
     g = _game(clock=clock)
-    g.answer(*_center(g.current_round.answer_rect))
+    g.answer(*_hit(g.current_round))
     clock.now = 130.0
     before = g.current_round
     g.reset()
@@ -453,8 +480,8 @@ def test_nfr_003_same_seed_gives_same_game():
         assert a.object_name == b.object_name
         assert a.answer_rect == b.answer_rect
         np.testing.assert_array_equal(a.search_image, b.search_image)
-        first.answer(*_center(a.answer_rect))
-        second.answer(*_center(b.answer_rect))
+        first.answer(*_hit(a))
+        second.answer(*_hit(b))
 
 
 # ---------------------------------------------------------------------------
@@ -505,7 +532,7 @@ def test_req_010_hint_count_kept_after_correct_answer_and_cleared_by_reset():
     """REQ-010 / REQ-012: ヒント使用回数は正解しても残り, reset で 0 になる."""
     g = _game()
     g.use_hint(game.HintKind.COLOR)
-    g.answer(*_center(g.current_round.answer_rect))
+    g.answer(*_hit(g.current_round))
     assert g.stats.hint_count == 1
     g.reset()
     assert g.stats.hint_count == 0
@@ -521,7 +548,7 @@ def test_req_008_set_difficulty_applies_from_next_round():
 
     hard = REQ_008_TABLE["hard"]
     for _ in range(10):
-        g.answer(*_center(g.current_round.answer_rect))
+        g.answer(*_hit(g.current_round))
         assert hard["scale"][0] <= g.current_round.params.scale <= hard["scale"][1]
 
 
@@ -533,11 +560,11 @@ def test_req_014_set_chameleon_applies_from_next_round():
 
     g.set_chameleon(True)
     assert g.current_round is before
-    g.answer(*_center(before.answer_rect))
+    g.answer(*_hit(before))
     assert g.current_round.params.chameleon_alpha == pytest.approx(0.5)
 
     g.set_chameleon(False)
-    g.answer(*_center(g.current_round.answer_rect))
+    g.answer(*_hit(g.current_round))
     assert g.current_round.params.chameleon_alpha == 0.0
 
 
@@ -598,7 +625,7 @@ def test_req_009_target_color_matches_dominant_color_of_transformed_object():
 
 def _answer_correct(g, times):
     for _ in range(times):
-        assert g.answer(*_center(g.current_round.answer_rect)) is True
+        assert g.answer(*_hit(g.current_round)) is True
 
 
 def test_req_015_clear_goal_is_10():
@@ -631,7 +658,7 @@ def test_req_015_ac_015_2_answer_after_clear_changes_nothing():
     g = _game()
     _answer_correct(g, game.CLEAR_GOAL)
     last = g.current_round
-    assert g.answer(*_center(last.answer_rect)) is False
+    assert g.answer(*_hit(last)) is False
     assert g.stats.correct_count == game.CLEAR_GOAL
     assert g.current_round is last
 
@@ -668,7 +695,7 @@ def test_req_015_ac_015_3_reset_after_clear_starts_new_game():
     assert g.stats.hint_count == 0
     clock.now = 207.0
     assert g.stats.elapsed_seconds == pytest.approx(7.0)
-    assert g.answer(*_center(g.current_round.answer_rect)) is True
+    assert g.answer(*_hit(g.current_round)) is True
 
 
 # ---------------------------------------------------------------------------
@@ -828,3 +855,47 @@ def test_req_005_answer_mask_is_visible_mask_widened_by_6px():
         assert xs[i] + 8 < width
     assert round_.answer_mask[ys[i], xs[i] + 6 * step]
     assert not round_.answer_mask[ys[i], xs[i] + 8 * step]
+
+
+# ---------------------------------------------------------------------------
+# T-094: 対象の形で判定する Game.answer（DES-019, CR-003）
+# ---------------------------------------------------------------------------
+
+
+def _game_with_distinct_objects(seed=0, **kwargs):
+    """赤い円（探す対象になる）と青い正方形・緑の正方形が入ったライブラリの Game."""
+    objects = {"red.png": _object(), "blue.png": _square(), "green.png": _square(color=(0, 200, 0))}
+    return game.Game(_background(), objects, seed=seed, clock=FakeClock(), **kwargs)
+
+
+@pytest.mark.parametrize("difficulty", list(game.Difficulty))
+def test_req_016_game_adds_distractors_from_other_images(difficulty):
+    """REQ-016 AC-016-1, AC-016-2: Game は対象以外の画像から, 難易度の数の邪魔画像を合成する."""
+    g = _game_with_distinct_objects(difficulty=difficulty)
+    for _ in range(5):
+        round_ = g.current_round
+        assert len(round_.distractors) == REQ_008_DISTRACTORS[difficulty.value]
+        assert all(name != round_.object_name for name, _ in round_.distractors)
+        _answer_and_continue(g)
+
+
+def test_req_016_single_image_library_has_no_distractors():
+    """REQ-016 AC-016-1: ライブラリが対象1枚だけなら, 邪魔画像は合成しない."""
+    g = game.Game(_background(), {"red.png": _object()}, seed=0, clock=FakeClock())
+    assert g.current_round.distractors == ()
+
+
+@pytest.mark.parametrize("seed", range(10))
+def test_req_005_ac_005_2_click_on_distractor_is_wrong(seed):
+    """REQ-005 AC-005-2: 邪魔画像の上（正解の形の外）をクリックすると不正解."""
+    g = _game_with_distinct_objects(seed=seed, difficulty=game.Difficulty.HARD)
+    round_ = g.current_round
+    on_distractor = [
+        (r.x + r.w // 2, r.y + r.h // 2)
+        for _, r in round_.distractors
+        if not round_.answer_mask[r.y + r.h // 2, r.x + r.w // 2]
+    ]
+    assert on_distractor  # 正解の形から離れた邪魔画像が1つはある
+    assert g.answer(*on_distractor[0]) is False
+    assert g.stats.correct_count == 0
+    assert g.answer(*_hit(round_)) is True
