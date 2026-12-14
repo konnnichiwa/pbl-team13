@@ -11,8 +11,10 @@ T-046: Game のヒント・設定変更（DES-019）.
 T-074: 代表色を一番多い色にする（DES-018, DES-021, CR-001）. 対応: REQ-009.
 T-080: クリア判定（DES-019, DES-022, CR-002）. 対応: REQ-015（AC-015-1〜3）, REQ-010（AC-010-1）.
 T-090: 難易度の表の邪魔画像の数（DES-017, CR-003）. 対応: REQ-008, REQ-016.
+T-092: 邪魔画像の合成と正解の形（DES-018, DES-023, CR-003）. 対応: REQ-005, REQ-016（AC-016-1〜5）.
 """
 
+import cv2
 import numpy as np
 import pytest
 
@@ -696,3 +698,133 @@ def test_req_016_transform_params_defaults():
     params = game.TransformParams(scale=1.0, angle_deg=0.0, hue_shift_deg=0.0, chameleon_alpha=0.0)
     assert params.distractor_count == 0
     assert params.difficulty is None
+
+
+# ---------------------------------------------------------------------------
+# T-092: 邪魔画像の合成と正解の形（DES-018, DES-023, CR-003）
+# ---------------------------------------------------------------------------
+
+BLUE = (255, 0, 0)
+
+
+def _square(size=30, color=BLUE):
+    """1色の正方形（BGRA. すべて不透明）."""
+    obj = np.zeros((size, size, 4), dtype=np.uint8)
+    obj[:, :] = (*color, 255)
+    return obj
+
+
+def _build_with_distractors(count, distractors=None, seed=0, background=None, obj=None):
+    params = _params()
+    params = game.TransformParams(
+        scale=1.0, angle_deg=0.0, hue_shift_deg=0.0, chameleon_alpha=0.0,
+        distractor_count=count, difficulty=game.Difficulty.EASY,
+    )
+    background = _background() if background is None else background
+    obj = _object() if obj is None else obj
+    distractors = {"blue.png": _square()} if distractors is None else distractors
+    rng = np.random.default_rng(seed)
+    return game.build_round(background, "red_circle.png", obj, params, rng, distractors=distractors)
+
+
+def _target_pixel_count(obj):
+    return int(np.count_nonzero(obj[:, :, 3] > 0))
+
+
+def test_req_016_ac_016_1_distractor_count():
+    """REQ-016 AC-016-1: distractor_count の数だけ邪魔画像を合成する."""
+    for count in (0, 5, 15, 30):
+        round_ = _build_with_distractors(count)
+        assert len(round_.distractors) == count
+
+
+@pytest.mark.parametrize("distractors", [{}, None])
+def test_req_016_ac_016_1_no_distractor_images(distractors):
+    """REQ-016 AC-016-1: 対象以外の画像がないときは, 邪魔画像を合成しない（今までどおり）."""
+    params = game.TransformParams(
+        scale=1.0, angle_deg=0.0, hue_shift_deg=0.0, chameleon_alpha=0.0,
+        distractor_count=15, difficulty=game.Difficulty.NORMAL,
+    )
+    round_ = game.build_round(
+        _background(), "red_circle.png", _object(), params, np.random.default_rng(0), distractors=distractors
+    )
+    assert round_.distractors == ()
+    assert np.count_nonzero(round_.visible_mask) == _target_pixel_count(_object())
+
+
+def test_req_016_ac_016_2_target_image_is_not_used_as_distractor():
+    """REQ-016 AC-016-2: distractors に対象と同じ名前があっても, それは邪魔画像に使わない."""
+    distractors = {"red_circle.png": _object(), "blue.png": _square()}
+    for seed in range(5):
+        round_ = _build_with_distractors(15, distractors=distractors, seed=seed)
+        names = {name for name, _ in round_.distractors}
+        assert names == {"blue.png"}
+
+
+@pytest.mark.parametrize("seed", range(30))
+def test_req_016_ac_016_3_hidden_ratio_at_most_30_percent(seed):
+    """REQ-016 AC-016-3: 対象の透過でない画素のうち, 隠れるのは 30% 以下（大きな邪魔画像を多く入れても）."""
+    distractors = {"big.png": _square(size=60), "blue.png": _square()}
+    round_ = _build_with_distractors(30, distractors=distractors, seed=seed)
+    total = _target_pixel_count(_object())
+    hidden = 1 - np.count_nonzero(round_.visible_mask) / total
+    assert hidden <= game.MAX_HIDDEN_RATIO + 1e-9
+
+
+@pytest.mark.parametrize("seed", range(5))
+def test_req_016_ac_016_4_distractors_inside_background(seed):
+    """REQ-016 AC-016-4: 邪魔画像は背景の内側に収まる."""
+    round_ = _build_with_distractors(30, distractors={"big.png": _square(size=150)}, seed=seed,
+                                     background=_background(height=120, width=200))
+    for _, rect in round_.distractors:
+        assert 0 <= rect.x and 0 <= rect.y
+        assert rect.x + rect.w <= 200 and rect.y + rect.h <= 120
+
+
+def test_req_016_ac_016_5_same_seed_same_layout():
+    """REQ-016 AC-016-5 / NFR-003: 同じ種なら, 邪魔画像の選び方・位置・探索画像・正解の形が同じ."""
+    distractors = {"blue.png": _square(), "green.png": _square(color=(0, 200, 0))}
+    first = _build_with_distractors(15, distractors=distractors, seed=9)
+    second = _build_with_distractors(15, distractors=distractors, seed=9)
+    assert first.distractors == second.distractors
+    np.testing.assert_array_equal(first.search_image, second.search_image)
+    np.testing.assert_array_equal(first.answer_mask, second.answer_mask)
+
+
+@pytest.mark.parametrize("seed", range(10))
+def test_req_005_visible_mask_shows_target_and_hidden_part_is_covered(seed):
+    """REQ-005 / REQ-016: visible_mask の所には対象（赤）が見え, 対象の隠れた所は邪魔画像（青）で覆われている."""
+    round_ = _build_with_distractors(30, seed=seed)
+    rect = round_.answer_rect
+    visible = round_.visible_mask
+    # 見えている画素は対象の色（円のふちの半透明の画素は除く）
+    target = np.zeros(visible.shape, dtype=bool)
+    target[rect.y : rect.y + rect.h, rect.x : rect.x + rect.w] = _object()[:, :, 3][: rect.h, : rect.w] == 255
+    np.testing.assert_array_equal(round_.search_image[visible & target], np.full(((visible & target).sum(), 3), OBJ_COLOR, np.uint8))
+    hidden = target & ~visible
+    if hidden.any():
+        np.testing.assert_array_equal(round_.search_image[hidden], np.full((hidden.sum(), 3), BLUE, np.uint8))
+    # 正解範囲の外には visible_mask の画素がない
+    outside = np.ones(visible.shape, dtype=bool)
+    outside[rect.y : rect.y + rect.h, rect.x : rect.x + rect.w] = False
+    assert not visible[outside].any()
+
+
+def test_req_005_answer_mask_is_visible_mask_widened_by_6px():
+    """REQ-005（DES-023）: answer_mask は visible_mask を半径 6 px（ANSWER_TOLERANCE_PX）広げた形."""
+    round_ = _build_with_distractors(0)
+    assert game.ANSWER_TOLERANCE_PX == 6
+    radius = game.ANSWER_TOLERANCE_PX
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * radius + 1, 2 * radius + 1))
+    expected = cv2.dilate(round_.visible_mask.astype(np.uint8), kernel) > 0
+    np.testing.assert_array_equal(round_.answer_mask, expected)
+    # 見えている一番左（または一番右）の画素から, 外に 6 px は正解の形の中, 8 px は外
+    ys, xs = np.nonzero(round_.visible_mask)
+    width = round_.visible_mask.shape[1]
+    i = int(np.argmin(xs))
+    step = -1
+    if xs[i] < 8:  # 左端に近いときは右側で確かめる
+        i, step = int(np.argmax(xs)), 1
+        assert xs[i] + 8 < width
+    assert round_.answer_mask[ys[i], xs[i] + 6 * step]
+    assert not round_.answer_mask[ys[i], xs[i] + 8 * step]
