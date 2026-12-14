@@ -410,8 +410,11 @@ def test_req_005_ac_005_1_shape_boundary_is_correct():
 
 
 def test_req_005_ac_005_2_rect_corner_outside_shape_is_wrong():
-    """REQ-005 AC-005-2（v1.3）: 正解範囲（長方形）の中でも, 正解の形の外（円の外の角）は不正解."""
-    g = _game(difficulty=game.Difficulty.EASY)
+    """REQ-005 AC-005-2（v1.3）: 正解範囲（長方形）の中でも, 正解の形の外（円の外の角）は不正解.
+
+    角が正解の形（6 px 広げた範囲）から十分に離れるよう, 大きな円（直径 120 px）で確かめる.
+    """
+    g = _game(objects={"big_circle.png": _object(size=120)}, difficulty=game.Difficulty.EASY)
     round_ = g.current_round
     rect = round_.answer_rect
     corner = (rect.x, rect.y)
