@@ -4,6 +4,7 @@ T-041: 型（design.md 3章）と難易度の表・変形の値（DES-017）.
 T-043: 1回分の問題の作成 build_round（DES-018）.
 T-045: Game の開始・回答・記録（DES-019 の前半）.
 T-047: Game のヒント・設定変更（DES-019 の後半）.
+T-081: クリア判定（DES-019, DES-022. CR-002）.
 """
 
 from __future__ import annotations
@@ -64,6 +65,9 @@ class Stats:
     hint_count: int
     elapsed_seconds: float
 
+
+# クリアに必要な正解数（DES-022. REQ-015）. 変えるときはここだけを直す.
+CLEAR_GOAL: int = 10
 
 # requirements.md REQ-008 の表（DES-017）. 数値を変えるとき（TBD-02）はここだけを直す.
 # キー名は TransformParams の項目名と同じにする. 範囲は (下限, 上限), 1つの値のものは (値, 値).
@@ -192,6 +196,7 @@ class Game:
         self._correct_count = 0
         self._hint_count = 0
         self._start_time = 0.0
+        self._cleared_time: float | None = None  # クリアした時刻. 未クリアなら None
         self._round: Round | None = None
         self.reset()
 
@@ -202,12 +207,18 @@ class Game:
         return self._round
 
     @property
+    def is_cleared(self) -> bool:
+        """クリアしたか（正解数が CLEAR_GOAL に達したか. REQ-015）."""
+        return self._cleared_time is not None
+
+    @property
     def stats(self) -> Stats:
-        """現在の記録（REQ-010）. 経過時間は reset() からの秒数."""
+        """現在の記録（REQ-010）. 経過時間は reset() からの秒数. クリア後はクリアした時点で止まる."""
+        now = self._clock() if self._cleared_time is None else self._cleared_time
         return Stats(
             correct_count=self._correct_count,
             hint_count=self._hint_count,
-            elapsed_seconds=self._clock() - self._start_time,
+            elapsed_seconds=now - self._start_time,
         )
 
     def reset(self) -> None:
@@ -215,6 +226,7 @@ class Game:
         self._correct_count = 0
         self._hint_count = 0
         self._start_time = self._clock()
+        self._cleared_time = None
         self._new_round()
 
     def answer(self, x: int, y: int) -> bool:
@@ -222,11 +234,16 @@ class Game:
 
         正解範囲の内側（境界を含む）なら正解数を1増やし, 新しいラウンドに切り替えて True.
         外側なら何も変えずに False.
+        正解数が CLEAR_GOAL に達したらクリアにし, 新しいラウンドは作らない（REQ-015 AC-015-1）.
+        クリア後は何も変えずに False（AC-015-2）.
         """
-        if not self.current_round.answer_rect.contains(x, y):
+        if self.is_cleared or not self.current_round.answer_rect.contains(x, y):
             return False
         self._correct_count += 1
-        self._new_round()
+        if self._correct_count >= CLEAR_GOAL:
+            self._cleared_time = self._clock()
+        else:
+            self._new_round()
         return True
 
     def use_hint(self, kind: HintKind) -> np.ndarray:
@@ -234,6 +251,8 @@ class Game:
 
         COLOR は色ヒント（DES-015）, CONTOUR は輪郭ヒント（DES-016）.
         """
+        if self.is_cleared:
+            raise ValueError("クリアした後はヒントを使えません")
         r = self.current_round
         if kind is HintKind.COLOR:
             image = hints.color_hint(r.search_image, r.target_color)
