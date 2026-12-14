@@ -1,8 +1,8 @@
 # トレーサビリティ表: AIかくれんぼ
 
-- バージョン: v0.3
+- バージョン: v0.4
 - 作成日: 2026-12-02（最終更新: 2026-12-14）
-- 対応: requirements.md v1.2 / design.md v0.3 / tasks.md v0.7
+- 対応: requirements.md v1.3 / design.md v0.4 / tasks.md v0.9
 
 | REQ / NFR | AC | DES | タスク | 担当者 | テスト関数 / 手動テストNo | 変更要求 |
 |-----------|----|-----|--------|--------|---------------------------|----------|
@@ -76,9 +76,19 @@
 | REQ-005 | AC-005-1, AC-005-2 | DES-020, D-06 | T-082 | 佐久間 | M-07, M-08, M-14（表示の大きさを変えても判定がずれない. 吹き出し・全画面ボタンなし） | CR-002 |
 | REQ-009, REQ-014 | — | DES-020 | T-083 | 佐久間 | M-15（⑬遊び方, ③⑨の説明, ⑪の配置） | CR-002 |
 
+| REQ-008, REQ-016 | — | DES-017 | T-090, T-091 | 佐久間 | `test_req_016_distractor_count_matches_table`, `test_req_016_params_remember_difficulty`, `test_req_016_transform_params_defaults` | CR-003 |
+| REQ-016 | AC-016-1 | DES-018, DES-019 | T-092〜T-095 | 佐久間 | `test_req_016_ac_016_1_distractor_count`, `test_req_016_ac_016_1_no_distractor_images`, `test_req_016_game_adds_distractors_from_other_images`, `test_req_016_single_image_library_has_no_distractors` / M-17 | CR-003 |
+| REQ-016 | AC-016-2 | DES-018, DES-019 | T-092〜T-095 | 佐久間 | `test_req_016_ac_016_2_target_image_is_not_used_as_distractor`, `test_req_016_game_adds_distractors_from_other_images` / M-17 | CR-003 |
+| REQ-016 | AC-016-3 | DES-018, DES-023 | T-092, T-093 | 佐久間 | `test_req_016_ac_016_3_hidden_ratio_at_most_30_percent` | CR-003 |
+| REQ-016 | AC-016-4 | DES-018 | T-092, T-093 | 佐久間 | `test_req_016_ac_016_4_distractors_inside_background` | CR-003 |
+| REQ-016 | AC-016-5 | DES-018 | T-092, T-093 | 佐久間 | `test_req_016_ac_016_5_same_seed_same_layout` | CR-003 |
+| REQ-005 | AC-005-1, AC-005-2 | DES-018, DES-019, DES-023 | T-092〜T-095 | 佐久間 | `test_req_005_visible_mask_shows_target_and_hidden_part_is_covered`, `test_req_005_answer_mask_is_visible_mask_widened_by_6px`, `test_req_005_ac_005_1_shape_boundary_is_correct`, `test_req_005_ac_005_2_rect_corner_outside_shape_is_wrong`, `test_req_005_ac_005_2_click_on_distractor_is_wrong` / M-17 | CR-003 |
+| REQ-005, REQ-009 | AC-005-3, AC-009-2 | DES-018 | T-094 | 佐久間 | `test_req_005_ac_005_3_judgement_on_20_pairs`, `test_req_009_ac_009_2_color_hint_keeps_object_on_20_pairs`（v1.3: 邪魔画像あり, 形で判定） | CR-003 |
+
 ## 抜け・食い違いの確認
 - 対応するテストがない AC: NFR-004のAC-001-2, AC-001-3, AC-002-2について, 本表のテストはassets.pyの単体動作のみを確認し, 画面表示・異常終了防止までは検証しない. 他担当範囲のACは未評価.
 - NFR-004 の画面での確認: M-02〜M-04 で確認した（Linux の自動ブラウザ. 2026-12-08）. Windows / macOS は未実施.
+- NFR-002（M-13）: CR-003 の後, この作業環境（CPU 2 つ）では画面での色ヒントの表示が最大 3.85 秒になった回があった. 処理そのものは 0.2 秒以内で, 変更前でも同じくらいぶれるため, 実機での確認が必要（2026-12-14）
 - どの REQ にも対応しないテスト・公開関数: 担当範囲では確認なし.
 - **テストが実行されていない**: tests/test_hints.py に同じ名前のテスト関数が2組ある（`test_req_009_color_hint_keeps_pixels_matching_target_color`, `test_req_009_color_hint_preserves_image_dimensions_and_dtype`）. Python では後の定義が前の定義を上書きするため, 先に書いた2つは実行されない. 名前を変える必要がある（hints.py の担当. 2026-12-08 発見）
 - **import の書き方の不一致**: tests/test_hints.py は `import app.hints`, 他のテストは `import hints`（pytest.ini の `pythonpath = app`）. どちらも動くが, 同じモジュールが別の名前で2回読み込まれる
@@ -90,3 +100,4 @@
 | v0.1 | 2026-12-02 | T-010〜T-013, T-020〜T-027 のトレーサビリティを記載 |
 | v0.2 | 2026-12-08 | T-030〜T-055, T-060, CR-001（T-070〜T-075）, 手動テスト M-01〜M-13 の対応を追記. 抜け・食い違いを追記 |
 | v0.3 | 2026-12-14 | CR-002（T-080〜T-084, REQ-015, M-14〜M-16）の対応を追記 |
+| v0.4 | 2026-12-14 | CR-003（T-090〜T-095, REQ-016, M-17）の対応を追記. M-13 の注意を追記 |
