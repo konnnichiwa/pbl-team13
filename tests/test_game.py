@@ -10,6 +10,7 @@ T-046: Game のヒント・設定変更（DES-019）.
        対応: REQ-008（AC-008-1）, REQ-009（AC-009-1, AC-009-3）, REQ-010（AC-010-2）, REQ-014（AC-014-1）.
 T-074: 代表色を一番多い色にする（DES-018, DES-021, CR-001）. 対応: REQ-009.
 T-080: クリア判定（DES-019, DES-022, CR-002）. 対応: REQ-015（AC-015-1〜3）, REQ-010（AC-010-1）.
+T-090: 難易度の表の邪魔画像の数（DES-017, CR-003）. 対応: REQ-008, REQ-016.
 """
 
 import numpy as np
@@ -666,3 +667,32 @@ def test_req_015_ac_015_3_reset_after_clear_starts_new_game():
     clock.now = 207.0
     assert g.stats.elapsed_seconds == pytest.approx(7.0)
     assert g.answer(*_center(g.current_round.answer_rect)) is True
+
+
+# ---------------------------------------------------------------------------
+# T-090: 難易度の表の邪魔画像の数（DES-017, CR-003）
+# ---------------------------------------------------------------------------
+
+REQ_008_DISTRACTORS = {"easy": 5, "normal": 15, "hard": 30}  # requirements.md v1.3 REQ-008 の表
+
+
+@pytest.mark.parametrize("difficulty_value", DIFFICULTIES)
+@pytest.mark.parametrize("chameleon", [False, True])
+def test_req_016_distractor_count_matches_table(difficulty_value, chameleon):
+    """REQ-008 / REQ-016（DES-017）: 邪魔画像の数は表の値（5 / 15 / 30）."""
+    counts = {p.distractor_count for p in _sample_many(difficulty_value, chameleon, trials=10)}
+    assert counts == {REQ_008_DISTRACTORS[difficulty_value]}
+
+
+@pytest.mark.parametrize("difficulty_value", DIFFICULTIES)
+def test_req_016_params_remember_difficulty(difficulty_value):
+    """REQ-016（DES-017）: TransformParams.difficulty は値を選んだ難易度（邪魔画像の変形に使う）."""
+    params = _sample_many(difficulty_value, chameleon=False, trials=1)[0]
+    assert params.difficulty is game.Difficulty(difficulty_value)
+
+
+def test_req_016_transform_params_defaults():
+    """REQ-016（DES-017）: 項目を省いて作った TransformParams は, 邪魔画像 0 個・難易度なし."""
+    params = game.TransformParams(scale=1.0, angle_deg=0.0, hue_shift_deg=0.0, chameleon_alpha=0.0)
+    assert params.distractor_count == 0
+    assert params.difficulty is None
