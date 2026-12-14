@@ -1,7 +1,7 @@
 # 設計書: AIかくれんぼ
 
-- バージョン: v0.3
-- 対応する要求仕様書: docs/specs/requirements.md v1.2
+- バージョン: v0.4
+- 対応する要求仕様書: docs/specs/requirements.md v1.3
 
 ## 1. 全体構成（モジュール構成図）
 アプリを5つのモジュールに分ける. 矢印は「呼び出す（依存する）」向きを表す. 依存は一方向だけにし, 循環させない.
@@ -65,8 +65,8 @@
 |------|--------------|------|
 | `Rect` | imaging.py | `dataclass(frozen=True)`. `x: int, y: int, w: int, h: int`. 左上 (x, y), 幅 w, 高さ h. 内側とは `x <= px <= x+w-1` かつ `y <= py <= y+h-1`. メソッド `contains(px: int, py: int) -> bool` |
 | `Difficulty` | game.py | `Enum`. `EASY = "easy"`, `NORMAL = "normal"`, `HARD = "hard"` |
-| `TransformParams` | game.py | `dataclass(frozen=True)`. `scale: float, angle_deg: float, hue_shift_deg: float, chameleon_alpha: float` |
-| `Round` | game.py | `dataclass`. 1回分の問題. `object_name: str`（対象画像のファイル名）, `sample: ndarray BGRA`（変形前の対象画像）, `search_image: ndarray BGR`, `answer_rect: Rect`, `params: TransformParams`, `target_color: tuple[int, int, int]`（合成後の対象の代表色. BGR） |
+| `TransformParams` | game.py | `dataclass(frozen=True)`. `scale: float, angle_deg: float, hue_shift_deg: float, chameleon_alpha: float`. `distractor_count: int = 0`（邪魔画像の数）, `difficulty: Difficulty | None = None`（値を選んだ難易度. 邪魔画像の変形に使う）. この2つは v0.4 で追加 |
+| `Round` | game.py | `dataclass`. 1回分の問題. `object_name: str`（対象画像のファイル名）, `sample: ndarray BGRA`（変形前の対象画像）, `search_image: ndarray BGR`, `answer_rect: Rect`, `params: TransformParams`, `target_color: tuple[int, int, int]`（合成後の対象の代表色. BGR）. v0.4 で追加: `visible_mask: ndarray bool (H, W)`（対象の見えている画素）, `answer_mask: ndarray bool (H, W)`（正解の形 = visible_mask を ANSWER_TOLERANCE_PX 広げたもの）, `distractors: tuple[tuple[str, Rect], ...]`（合成した邪魔画像の名前と, その透過でない画素を囲む長方形. 描いた順） |
 | `Stats` | game.py | `dataclass`. `correct_count: int`, `hint_count: int`, `elapsed_seconds: float` |
 | `HintKind` | game.py | `Enum`. `COLOR = "color"`, `CONTOUR = "contour"` |
 
@@ -213,19 +213,23 @@
 ### game.py
 ### DES-017: `DIFFICULTY_TABLE` と `sample_params`
 - シグネチャ: `DIFFICULTY_TABLE: dict[Difficulty, dict[str, tuple[float, float] | float]]`, `sample_params(difficulty: Difficulty, chameleon: bool, rng: np.random.Generator) -> TransformParams`
-- 入力 / 出力: requirements.md REQ-008 の表をそのまま定数にする. `sample_params` は表の範囲から一様に値を選び `TransformParams` を返す. `chameleon` が False のとき `chameleon_alpha = 0.0`, True のとき表の同化率.
+- 入力 / 出力: requirements.md REQ-008 の表をそのまま定数にする. `sample_params` は表の範囲から一様に値を選び `TransformParams` を返す. `chameleon` が False のとき `chameleon_alpha = 0.0`, True のとき表の同化率. 邪魔画像の数（キー `distractors`, 整数）も表に入れ, `TransformParams.distractor_count` にそのまま入れる. `TransformParams.difficulty` には引数の難易度を入れる（v0.4）.
 - 事前条件 / 事後条件: 戻り値の各値は表の範囲内. 表の数値を変えるとき（TBD-02）は, この定数だけを直せばよい.
 - 例外: なし
 - 担当者: 佐久間
-- 対応REQ: REQ-008（AC-008-1）, REQ-014（AC-014-1）
+- 対応REQ: REQ-008（AC-008-1）, REQ-014（AC-014-1）, REQ-016
 
 ### DES-018: `build_round`
-- シグネチャ: `build_round(background: np.ndarray, object_name: str, obj: np.ndarray, params: TransformParams, rng: np.random.Generator) -> Round`
+- シグネチャ: `build_round(background: np.ndarray, object_name: str, obj: np.ndarray, params: TransformParams, rng: np.random.Generator, distractors: dict[str, np.ndarray] | None = None) -> Round`（`distractors` は v0.4 で追加）
 - 入力 / 出力: 1回分の問題を作る. 処理順は DES-007 → DES-008 → DES-009 → DES-010 → DES-011（alpha > 0 のときだけ）→ DES-012 → DES-021（`target_color`. CR-001 で DES-013 から変更）. `sample` には変形前の `obj` のコピーを入れる.
+  - 邪魔画像（v0.4. REQ-016）: `distractors`（対象以外の画像. 名前 → BGRA）が空でなければ, `params.distractor_count` 個を作る. 1個ごとに, 名前順に並べた中から乱数で1枚選び, `sample_params(同じ難易度の値の範囲, カメレオンなし)` 相当の変形（DES-007, DES-008）をし, DES-009 で位置を決め, 乱数で上の層か下の層かを半々に決める. 上の層のものは, 対象の透過でない画素が隠れる割合（アルファ ≥ 128 で隠れたとみなす. 上の層全体の合計）が `MAX_HIDDEN_RATIO` を超えるなら位置を選び直し, `DISTRACTOR_TRIES` 回で収まらなければ下の層にする.
+  - `distractors` に対象と同じ名前があっても, それは使わない（AC-016-2）.
+  - 合成の順: 下の層の邪魔画像 → 対象 → 上の層の邪魔画像（すべて DES-012）. 邪魔画像の変形の値は, `sample_params(params.difficulty, False, rng)` で対象とは別に選ぶ（`params.difficulty` が None のときは NORMAL）.
+  - `visible_mask`: 対象の透過でない画素のうち, 上の層の邪魔画像に隠れていない画素. `answer_mask`: `visible_mask` を半径 `ANSWER_TOLERANCE_PX` の円で広げた（膨張. `cv2.dilate`）もの.
 - 事前条件 / 事後条件: 同じ引数・同じ乱数の状態なら同じ `Round` になる. 引数の背景は書き換えない（毎回元の背景に合成するので, 前の対象は残らない）.
 - 例外: imaging.py の `ValueError` をそのまま上に伝える.
 - 担当者: 佐久間
-- 対応REQ: REQ-003, REQ-004, REQ-006（AC-006-3）, REQ-007, REQ-013, REQ-014, NFR-003
+- 対応REQ: REQ-003, REQ-004, REQ-005, REQ-006（AC-006-3）, REQ-007, REQ-013, REQ-014, REQ-016, NFR-003
 
 ### DES-019: `Game`（クラス）
 - シグネチャ:
@@ -239,7 +243,7 @@
 - 入力 / 出力:
   - 生成した時点で `reset()` を1回呼んだ状態になる.
   - `reset()`: 正解数・ヒント使用回数を 0 にし, 時間の計測を始め直し, 新しいラウンドを作る.
-  - `answer(x, y)`: 元画像の画素座標で回答する. `current_round.answer_rect.contains(x, y)` が True なら正解数を1増やし, 新しいラウンドに切り替えて True を返す. False なら何も変えずに False を返す.
+  - `answer(x, y)`: 元画像の画素座標で回答する. `current_round.answer_mask[y, x]` が True なら（v0.4 で長方形から形に変更. REQ-005）正解数を1増やし, 新しいラウンドに切り替えて True を返す. False なら何も変えずに False を返す.
   - `use_hint(kind)`: ヒント使用回数を1増やし, `COLOR` なら DES-015, `CONTOUR` なら DES-016 で作った BGR 画像を返す.
   - `set_difficulty` / `set_chameleon`: 次に作るラウンドから反映する（今のラウンドは変えない）.
   - `stats.elapsed_seconds` は `reset()` からの経過秒数（`clock` で計る）. クリアした後は, クリアした時点の秒数で止まる.
@@ -251,6 +255,7 @@
 - 例外: `objects` が空のとき `ValueError("対象画像がありません")`. 背景が3チャネルの uint8 でないとき `ValueError`.
 - 担当者: 佐久間
 - 対応REQ: REQ-002, REQ-005, REQ-006, REQ-008（AC-008-2）, REQ-009（AC-009-1, AC-009-3）, REQ-010, REQ-012, REQ-014（AC-014-1）, REQ-015, NFR-003
+- 邪魔画像（v0.4）: 新しいラウンドを作るとき, `objects` から対象を除いた辞書を `build_round` の `distractors` に渡す.
 
 ### DES-022: `CLEAR_GOAL`（定数. v0.3 で追加）
 - シグネチャ: `CLEAR_GOAL: int = 10`（game.py）
@@ -259,6 +264,14 @@
 - 例外: なし
 - 担当者: 佐久間
 - 対応REQ: REQ-015
+
+### DES-023: 邪魔画像と判定の定数（v0.4 で追加）
+- シグネチャ: `MAX_HIDDEN_RATIO: float = 0.3`, `ANSWER_TOLERANCE_PX: int = 6`, `DISTRACTOR_TRIES: int = 10`（game.py）
+- 入力 / 出力: 対象が邪魔画像に隠れてよい割合の上限（AC-016-3）, 正解の形を広げる幅（REQ-005）, 邪魔画像の位置を選び直す回数.
+- 事前条件 / 事後条件: なし
+- 例外: なし
+- 担当者: 佐久間
+- 対応REQ: REQ-005, REQ-016
 
 ### main.py
 ### DES-020: `main`（画面）
@@ -331,7 +344,7 @@ Streamlit は操作のたびにスクリプトを最初から実行し直すの�
 | REQ-002 探索対象の自動選択 | DES-004, DES-019, DES-020 | ランダムな選択は DES-019 |
 | REQ-003 探索対象の合成 | DES-006, DES-008, DES-009, DES-012, DES-018 | AC-003-4 は DES-008 |
 | REQ-004 見本画像の表示 | DES-018, DES-020 | `Round.sample` を⑤に表示 |
-| REQ-005 位置の指定と正誤判定 | DES-006, DES-019, DES-020 | 位置の指定方法は TBD-01（DES-020 の中だけで決まる） |
+| REQ-005 位置の指定と正誤判定 | DES-006, DES-019, DES-020, DES-018, DES-023 | 判定は answer_mask（対象の形. CR-003）. 位置の指定方法は D-05, D-06 |
 | REQ-006 正解後の探索対象の変更 | DES-018, DES-019 | 直前と別の対象を選ぶのは DES-019 |
 | REQ-007 探索対象の変形 | DES-007, DES-018 | |
 | REQ-008 難易度の設定 | DES-017, DES-019, DES-020 | 表の数値は DES-017 の定数だけで変える |
@@ -342,6 +355,7 @@ Streamlit は操作のたびにスクリプトを最初から実行し直すの�
 | REQ-013 周辺の背景色の取得 | DES-010, DES-018 | |
 | REQ-014 カメレオンモード | DES-011, DES-013, DES-017, DES-018, DES-019, DES-020 | |
 | REQ-015 ゲームのクリア | DES-019, DES-020, DES-022 | CR-002 |
+| REQ-016 邪魔画像 | DES-017, DES-018, DES-019, DES-023 | CR-003 |
 | NFR-001 対応環境 | DES-003, DES-020 | 日本語パス対策は DES-003. 全モジュールで許可ライブラリのみ使用 |
 | NFR-002 処理速度 | DES-007〜DES-016 | 手動で計測 |
 | NFR-003 テストでの再現性 | DES-009, DES-018, DES-019 | 乱数は `Game` の `rng` 1つに集約 |
@@ -359,6 +373,8 @@ Streamlit は操作のたびにスクリプトを最初から実行し直すの�
 | 乱数の扱い | `Game` が `np.random.Generator` を1つ持ち, 関数に引数で渡す | 各関数で `random` を直接使う | 種を1つ決めればテストで結果を再現できる（NFR-003） |
 | ゲームの状態の置き場所 | `Game` クラスに集め, 画面は `st.session_state` に `Game` を1つだけ持つ | `st.session_state` に値をばらばらに持つ | 状態の変化を画面なしでテストできる |
 | ⑥の座標（CR-002） | 元画像の画素座標を軸にし, 選んだ点の座標をそのまま使う | 表示上の座標を表示倍率で割る（v0.2 まで） | 全画面表示で縦横の比率が変わると誤判定になった. 元画像の座標なら表示の大きさに左右されない |
+| 正誤判定の形（CR-003） | 対象の見えている画素を 6 px 広げた形（answer_mask） | 長方形のまま（TBD-03 の (a)） | 邪魔画像が対象の近くにあると, 長方形では邪魔画像を押しても正解になる. 6 px はクリック位置の誤差（D-05）を見込んだ幅 |
+| 邪魔画像の処理の置き場所（CR-003） | game.py の build_round の中で imaging.py の関数を組み合わせる | imaging.py に新しい関数を作る | imaging.py（横山）の公開インタフェースを変えずに済み, 1人の担当で作れる |
 | 探索時間の更新（CR-002） | `st.fragment(run_every=1)` で⑩だけを1秒ごとに再実行 | 画面全体を1秒ごとに再実行 | 画面全体だと探索画像を毎秒作り直して重く, クリック中の操作も邪魔される |
 | 画像の読み込み | `np.fromfile` + `cv2.imdecode` | `cv2.imread` | `cv2.imread` は Windows で日本語を含むパスを読めないため（NFR-001） |
 | 色ヒントの代表色（CR-001） | 一番多い色（DES-021）, 許容範囲 70 | 色の平均（DES-013）のまま許容範囲だけ広げる / テスト画像を1色の対象に限る | 平均は色が複数ある対象で中間色になり対象が消える. 一番多い色は対象が残り, 同じ許容範囲なら背景も残りにくい. テスト画像を選び直して基準を通すのはテストの意味がなくなる |
@@ -369,3 +385,4 @@ Streamlit は操作のたびにスクリプトを最初から実行し直すの�
 | v0.1 | 2026-12-01 | 初版. 5モジュール構成, 公開インタフェース DES-001〜020, 要求との対応表を作成 |
 | v0.2 | 2026-12-08 | CR-001: DES-021 `dominant_color` を追加. DES-014 の許容範囲を 70 に, DES-016 を縦横比を保つように, DES-018 の代表色を DES-021 に変更. 4章の各 DES の担当者を記入（2章の担当に合わせた） |
 | v0.3 | 2026-12-14 | CR-002: DES-019 にクリア（`is_cleared`）を追加, DES-022 `CLEAR_GOAL` を追加, DES-020 に⑬〜⑮, 1秒ごとの⑩, ⑥の座標の扱い（D-06）を追加 |
+| v0.4 | 2026-12-14 | CR-003: 邪魔画像. TransformParams に distractor_count と difficulty, Round に visible_mask と answer_mask を追加. DES-017, DES-018, DES-019 を変更. DES-023 を追加. 判定を形に変更 |
