@@ -7,6 +7,7 @@ T-047: Game のヒント・設定変更（DES-019 の後半）.
 T-081: クリア判定（DES-019, DES-022. CR-002）.
 T-091: 難易度の表の邪魔画像の数（DES-017. CR-003）.
 T-093: 邪魔画像の合成と正解の形（DES-018, DES-023. CR-003）.
+T-095: 対象の形で判定する Game.answer と, 邪魔画像を渡す Game（DES-019. CR-003）.
 """
 
 from __future__ import annotations
@@ -311,12 +312,13 @@ class Game:
     def answer(self, x: int, y: int) -> bool:
         """元画像の画素座標 (x, y) で回答する（REQ-005, REQ-006）.
 
-        正解範囲の内側（境界を含む）なら正解数を1増やし, 新しいラウンドに切り替えて True.
+        正解の形（answer_mask. 対象の見えている画素を 6 px 広げた形. CR-003）の内側なら
+        正解数を1増やし, 新しいラウンドに切り替えて True.
         外側なら何も変えずに False.
         正解数が CLEAR_GOAL に達したらクリアにし, 新しいラウンドは作らない（REQ-015 AC-015-1）.
         クリア後は何も変えずに False（AC-015-2）.
         """
-        if self.is_cleared or not self.current_round.answer_rect.contains(x, y):
+        if self.is_cleared or not self._on_answer(x, y):
             return False
         self._correct_count += 1
         if self._correct_count >= CLEAR_GOAL:
@@ -352,6 +354,12 @@ class Game:
         """カメレオンモードを切り替える. 次に作るラウンドから反映する（今のラウンドは変えない）."""
         self._chameleon = bool(enabled)
 
+    def _on_answer(self, x: int, y: int) -> bool:
+        """(x, y) が正解の形の内側か. 画像の外の座標は False."""
+        mask = self.current_round.answer_mask
+        height, width = mask.shape
+        return 0 <= x < width and 0 <= y < height and bool(mask[y, x])
+
     def _choose_object_name(self) -> str:
         """ライブラリから対象をランダムに選ぶ. 2枚以上なら直前と別のもの（REQ-006 AC-006-2）."""
         names = list(self._objects)
@@ -362,4 +370,8 @@ class Game:
     def _new_round(self) -> None:
         name = self._choose_object_name()
         params = sample_params(self._difficulty, self._chameleon, self._rng)
-        self._round = build_round(self._background, name, self._objects[name], params, self._rng)
+        # 対象以外の画像を邪魔画像として渡す（REQ-016. CR-003）
+        others = {other: image for other, image in self._objects.items() if other != name}
+        self._round = build_round(
+            self._background, name, self._objects[name], params, self._rng, distractors=others
+        )
