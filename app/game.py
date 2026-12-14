@@ -5,6 +5,7 @@ T-043: 1回分の問題の作成 build_round（DES-018）.
 T-045: Game の開始・回答・記録（DES-019 の前半）.
 T-047: Game のヒント・設定変更（DES-019 の後半）.
 T-081: クリア判定（DES-019, DES-022. CR-002）.
+T-091: 難易度の表の邪魔画像の数（DES-017. CR-003）.
 """
 
 from __future__ import annotations
@@ -43,6 +44,8 @@ class TransformParams:
     angle_deg: float
     hue_shift_deg: float
     chameleon_alpha: float
+    distractor_count: int = 0  # 邪魔画像の数（REQ-016. CR-003）
+    difficulty: Difficulty | None = None  # 値を選んだ難易度（邪魔画像の変形に使う. CR-003）
 
 
 @dataclass
@@ -70,25 +73,28 @@ class Stats:
 CLEAR_GOAL: int = 10
 
 # requirements.md REQ-008 の表（DES-017）. 数値を変えるとき（TBD-02）はここだけを直す.
-# キー名は TransformParams の項目名と同じにする. 範囲は (下限, 上限), 1つの値のものは (値, 値).
-DIFFICULTY_TABLE: dict[Difficulty, dict[str, tuple[float, float] | float]] = {
+# キー名は TransformParams の項目名と同じにする（"distractors" だけは distractor_count に入れる. CR-003）. 範囲は (下限, 上限), 1つの値のものは (値, 値).
+DIFFICULTY_TABLE: dict[Difficulty, dict[str, tuple[float, float] | float | int]] = {
     Difficulty.EASY: {
         "scale": (0.8, 1.0),
         "angle_deg": (0.0, 0.0),
         "hue_shift_deg": (0.0, 0.0),
         "chameleon_alpha": 0.3,
+        "distractors": 5,
     },
     Difficulty.NORMAL: {
         "scale": (0.5, 0.8),
         "angle_deg": (-45.0, 45.0),
         "hue_shift_deg": (-30.0, 30.0),
         "chameleon_alpha": 0.5,
+        "distractors": 15,
     },
     Difficulty.HARD: {
         "scale": (0.3, 0.5),
         "angle_deg": (0.0, 360.0),
         "hue_shift_deg": (-90.0, 90.0),
         "chameleon_alpha": 0.7,
+        "distractors": 30,
     },
 }
 
@@ -117,6 +123,8 @@ def sample_params(
         angle_deg=angle_deg,
         hue_shift_deg=hue_shift_deg,
         chameleon_alpha=chameleon_alpha,
+        distractor_count=int(row["distractors"]),
+        difficulty=difficulty,
     )
 
 
