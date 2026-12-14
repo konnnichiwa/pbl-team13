@@ -8,6 +8,7 @@ T-052: 見本画像（⑤）, 探索画像（⑥）, 記録（⑩）の表示.
 T-053: 探索画像のクリックで回答し（D-05）, 判定メッセージ（⑦）を出す.
 T-054: ヒントボタン（⑧）とヒント画像（⑨）.
 T-055: 保存ボタン（⑪）, ゲーム中の難易度（②）・カメレオン（③）の変更の反映.
+T-082: ⑥の不具合修正（吹き出し, 全画面表示での誤判定）と ⑭ 表示の大きさ（CR-002, D-06）.
 """
 
 from __future__ import annotations
@@ -43,6 +44,7 @@ KEY_DIFFICULTY = "difficulty_label"  # ②で選んだ難易度の表示名
 KEY_CHAMELEON = "chameleon"  # ③の ON / OFF
 KEY_RESULT = "result"  # ⑦に出す判定結果（True: 正解, False: ちがう, None: まだ回答していない）
 KEY_BOARD_COUNT = "board_count"  # ⑥のグラフ部品を作り直した回数（キーに使う）
+KEY_BOARD_WIDTH = "board_width"  # ⑭ 表示の大きさ（px）
 KEY_HINT = "hint"  # ⑨に出すヒント: (そのヒントを作ったラウンド, 種類の表示名, BGR 画像)
 
 HINT_LABELS = {
@@ -111,6 +113,15 @@ def render_sidebar(background_names: list[str]) -> None:
         )
         st.checkbox("③ カメレオンモード", key=KEY_CHAMELEON, on_change=on_chameleon_change)
         st.caption("②③ の変更は, ゲーム中は次の問題から反映されます.")
+        st.slider(
+            "⑭ 表示の大きさ（px）",
+            min_value=BOARD_WIDTH_MIN,
+            max_value=BOARD_WIDTH_MAX,
+            value=BOARD_WIDTH_DEFAULT,
+            step=100,
+            key=KEY_BOARD_WIDTH,
+            help="探索画像を表示する幅です. 大きくすると細かい所まで見えます. 変えても判定はずれません.",
+        )
         label = "④ リセット" if KEY_GAME in st.session_state else "④ ゲーム開始"
         st.button(
             label,
@@ -151,46 +162,68 @@ def render_sample_and_stats(current: game.Game) -> None:
         hint_col.metric("ヒント使用回数", stats.hint_count)
 
 
-# ⑥ 探索画像のクリック（requirements.md D-05）
-BOARD_MAX_WIDTH = 800  # 表示幅の上限（px）. これより大きい画像は縮小して表示する
-BOARD_STEP = 4  # クリック位置を拾う見えない点の間隔（表示上の px）
+# ⑥ 探索画像のクリック（requirements.md D-05, D-06）
+BOARD_WIDTH_MIN, BOARD_WIDTH_MAX, BOARD_WIDTH_DEFAULT = 600, 1600, 1000  # ⑭ 表示幅（px）
+BOARD_COLUMNS = 200  # クリック位置を拾う見えない点を, 横にこの数くらい並べる（多すぎるとブラウザが重くなる）
+BOARD_JPEG_QUALITY = 90  # 表示用の画像の画質（保存⑪は PNG のまま. 表示を軽くするため）
+BOARD_CONTAINER_KEY = "board_area"  # 全画面表示などの操作ボタンを CSS で隠すための目印
+
+# ⑥の操作ボタン（全画面表示など）を隠す. 全画面表示では画像の縦横比が変わり誤判定になったため（D-06）
+# 画面の枠より大きい表示幅では, 縮めずに横スクロールで見られるようにする（⑭で拡大できるように）
+HIDE_BOARD_TOOLBAR_CSS = (
+    "<style>"
+    ".st-key-" + BOARD_CONTAINER_KEY + " [data-testid='stElementToolbar'] { display: none !important; }"
+    ".st-key-" + BOARD_CONTAINER_KEY + " { overflow-x: auto; }"
+    ".st-key-" + BOARD_CONTAINER_KEY + " * { max-width: none !important; }"
+    "</style>"
+)
 
 
 @st.cache_data(show_spinner=False)
 def _grid_points(width: int, height: int) -> list[dict[str, int]]:
-    """表示上 BOARD_STEP px 間隔の点（クリック位置に最も近い点を選ぶために使う）."""
+    """元画像の画素座標で並べた見えない点（クリック位置に最も近い点を選ぶために使う. D-06）."""
+    step = max(1, width // BOARD_COLUMNS)
     return [
         {"dx": dx, "dy": dy}
-        for dy in range(0, height, BOARD_STEP)
-        for dx in range(0, width, BOARD_STEP)
+        for dy in range(step // 2, height, step)
+        for dx in range(step // 2, width, step)
     ]
 
 
-def _board_spec(image_bgr, width: int, height: int) -> dict:
-    """探索画像を敷き, その上に見えない点を並べた Vega-Lite の図の定義."""
-    small = cv2.resize(image_bgr, (width, height), interpolation=cv2.INTER_AREA)
-    ok, png = cv2.imencode(".png", small)
+def _board_spec(image_bgr, display_width: int) -> dict:
+    """探索画像を敷き, その上に見えない点を並べた Vega-Lite の図の定義.
+
+    軸は元画像の画素座標（x: 0〜幅, y: 0〜高さ）なので, 選ばれた点の座標がそのまま回答の座標になる.
+    表示の大きさ（display_width）を変えても判定はずれない（D-06）.
+    """
+    height, width = image_bgr.shape[:2]
+    display_height = max(1, round(display_width * height / width))
+    shown = image_bgr
+    if display_width < width:
+        shown = cv2.resize(image_bgr, (display_width, display_height), interpolation=cv2.INTER_AREA)
+    ok, jpeg = cv2.imencode(".jpg", shown, [cv2.IMWRITE_JPEG_QUALITY, BOARD_JPEG_QUALITY])
     if not ok:
         raise ValueError("探索画像を表示用に変換できませんでした")
-    url = "data:image/png;base64," + base64.b64encode(png.tobytes()).decode("ascii")
+    url = "data:image/jpeg;base64," + base64.b64encode(jpeg.tobytes()).decode("ascii")
     x_scale = {"domain": [0, width], "nice": False, "zero": False}
     y_scale = {"domain": [0, height], "nice": False, "zero": False, "reverse": True}
     return {
-        "width": width,
-        "height": height,
+        "width": display_width,
+        "height": display_height,
         "autosize": {"type": "none"},
         "padding": 0,
         "view": {"stroke": None},
+        # 吹き出しは図全体の設定で消す（印ごとの設定では消えず「true」と出ていた. D-06）
+        "config": {"mark": {"tooltip": False}},
         "layer": [
             {
                 "data": {"values": [{"url": url}]},
                 "mark": {
                     "type": "image",
-                    "width": width,
-                    "height": height,
+                    "width": display_width,
+                    "height": display_height,
                     "align": "left",
                     "baseline": "top",
-                    "tooltip": None,
                 },
                 "encoding": {
                     "x": {"datum": 0, "type": "quantitative", "scale": x_scale, "axis": None},
@@ -200,7 +233,7 @@ def _board_spec(image_bgr, width: int, height: int) -> dict:
             },
             {
                 "data": {"values": _grid_points(width, height)},
-                "mark": {"type": "point", "opacity": 0, "size": BOARD_STEP * BOARD_STEP, "tooltip": None},
+                "mark": {"type": "point", "opacity": 0, "size": 16},
                 "params": [
                     {
                         "name": "pick",
@@ -216,8 +249,8 @@ def _board_spec(image_bgr, width: int, height: int) -> dict:
     }
 
 
-def on_board_click(board_key: str, display_scale: float) -> None:
-    """⑥ がクリックされたとき: 元画像の画素座標に直して回答する（REQ-005, REQ-006）.
+def on_board_click(board_key: str) -> None:
+    """⑥ がクリックされたとき: 選ばれた点の元画像の座標で回答する（REQ-005, REQ-006, D-06）.
 
     グラフ部品の on_select で呼ぶ（画面を描く前に実行されるので, ⑤⑥⑦⑩ がすぐ新しくなる）.
     1回答えるたびにグラフ部品を作り直す（同じ点をもう一度クリックしても反応させるため）.
@@ -230,29 +263,28 @@ def on_board_click(board_key: str, display_scale: float) -> None:
     if not picked:
         return
     height, width = current.current_round.search_image.shape[:2]
-    x = min(width - 1, max(0, round(picked[0]["dx"] / display_scale)))
-    y = min(height - 1, max(0, round(picked[0]["dy"] / display_scale)))
+    x = min(width - 1, max(0, int(round(picked[0]["dx"]))))
+    y = min(height - 1, max(0, int(round(picked[0]["dy"]))))
     st.session_state[KEY_RESULT] = current.answer(x, y)
     st.session_state[KEY_BOARD_COUNT] = st.session_state.get(KEY_BOARD_COUNT, 0) + 1
 
 
 def render_search_image(current: game.Game) -> None:
-    """⑥ 探索画像（クリックで回答. D-05）."""
+    """⑥ 探索画像（クリックで回答. D-05, D-06）. 表示幅は⑭の値."""
     image = current.current_round.search_image
-    height, width = image.shape[:2]
-    display_scale = min(1.0, BOARD_MAX_WIDTH / width)
-    display_width = max(1, round(width * display_scale))
-    display_height = max(1, round(height * display_scale))
+    display_width = int(st.session_state.get(KEY_BOARD_WIDTH, BOARD_WIDTH_DEFAULT))
     board_key = f"board_{st.session_state.get(KEY_BOARD_COUNT, 0)}"
     st.caption("⑥ 対象だと思う場所をクリックしてください")
-    st.vega_lite_chart(
-        _board_spec(image, display_width, display_height),
-        on_select=partial(on_board_click, board_key, display_scale),
-        selection_mode="pick",
-        key=board_key,
-        width=display_width,
-        theme=None,
-    )
+    st.html(HIDE_BOARD_TOOLBAR_CSS)
+    with st.container(key=BOARD_CONTAINER_KEY):
+        st.vega_lite_chart(
+            _board_spec(image, display_width),
+            on_select=partial(on_board_click, board_key),
+            selection_mode="pick",
+            key=board_key,
+            width=display_width,
+            theme=None,
+        )
 
 
 def render_result() -> None:
