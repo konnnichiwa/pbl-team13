@@ -9,6 +9,7 @@ T-044: Game の開始・回答・記録（DES-019）.
 T-046: Game のヒント・設定変更（DES-019）.
        対応: REQ-008（AC-008-1）, REQ-009（AC-009-1, AC-009-3）, REQ-010（AC-010-2）, REQ-014（AC-014-1）.
 T-074: 代表色を一番多い色にする（DES-018, DES-021, CR-001）. 対応: REQ-009.
+T-080: クリア判定（DES-019, DES-022, CR-002）. 対応: REQ-015（AC-015-1〜3）, REQ-010（AC-010-1）.
 """
 
 import numpy as np
@@ -578,3 +579,83 @@ def test_req_009_target_color_matches_dominant_color_of_transformed_object():
 
     transformed = imaging.transform_object(obj, 1.0, 0.0, 120.0)
     assert round_.target_color == imaging.dominant_color(transformed)
+
+
+# ---------------------------------------------------------------------------
+# T-080: クリア判定（DES-019, DES-022, CR-002）
+# ---------------------------------------------------------------------------
+
+
+def _answer_correct(g, times):
+    for _ in range(times):
+        assert g.answer(*_center(g.current_round.answer_rect)) is True
+
+
+def test_req_015_clear_goal_is_10():
+    """REQ-015（DES-022）: クリアに必要な正解数は 10."""
+    assert game.CLEAR_GOAL == 10
+
+
+def test_req_015_ac_015_1_cleared_at_goal():
+    """REQ-015 AC-015-1: 9問目までは未クリア, 10問目の正解でクリアになる."""
+    g = _game()
+    assert g.is_cleared is False
+    _answer_correct(g, game.CLEAR_GOAL - 1)
+    assert g.is_cleared is False
+    _answer_correct(g, 1)
+    assert g.is_cleared is True
+    assert g.stats.correct_count == game.CLEAR_GOAL
+
+
+def test_req_015_ac_015_1_no_new_round_after_clear():
+    """REQ-015 AC-015-1: クリアした正解の後は, 新しいラウンドを作らない."""
+    g = _game()
+    _answer_correct(g, game.CLEAR_GOAL - 1)
+    last = g.current_round
+    _answer_correct(g, 1)
+    assert g.current_round is last
+
+
+def test_req_015_ac_015_2_answer_after_clear_changes_nothing():
+    """REQ-015 AC-015-2: クリア後の回答は False で, 正解数もラウンドも変わらない."""
+    g = _game()
+    _answer_correct(g, game.CLEAR_GOAL)
+    last = g.current_round
+    assert g.answer(*_center(last.answer_rect)) is False
+    assert g.stats.correct_count == game.CLEAR_GOAL
+    assert g.current_round is last
+
+
+def test_req_015_ac_015_2_hint_after_clear_raises():
+    """REQ-015 AC-015-2: クリア後のヒントは ValueError で, ヒント使用回数は変わらない."""
+    g = _game()
+    g.use_hint(game.HintKind.COLOR)
+    _answer_correct(g, game.CLEAR_GOAL)
+    with pytest.raises(ValueError):
+        g.use_hint(game.HintKind.CONTOUR)
+    assert g.stats.hint_count == 1
+
+
+def test_req_010_ac_010_1_elapsed_stops_after_clear():
+    """REQ-010 AC-010-1 / REQ-015 AC-015-2: クリア後は経過時間が増えない."""
+    clock = FakeClock(now=100.0)
+    g = _game(clock=clock)
+    clock.now = 130.0
+    _answer_correct(g, game.CLEAR_GOAL)
+    clock.now = 500.0
+    assert g.stats.elapsed_seconds == pytest.approx(30.0)
+
+
+def test_req_015_ac_015_3_reset_after_clear_starts_new_game():
+    """REQ-015 AC-015-3: クリア後の reset で未クリアに戻り, 記録が 0, 時間も再び進む."""
+    clock = FakeClock(now=100.0)
+    g = _game(clock=clock)
+    _answer_correct(g, game.CLEAR_GOAL)
+    clock.now = 200.0
+    g.reset()
+    assert g.is_cleared is False
+    assert g.stats.correct_count == 0
+    assert g.stats.hint_count == 0
+    clock.now = 207.0
+    assert g.stats.elapsed_seconds == pytest.approx(7.0)
+    assert g.answer(*_center(g.current_round.answer_rect)) is True
