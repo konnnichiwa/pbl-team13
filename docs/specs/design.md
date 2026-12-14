@@ -66,7 +66,7 @@
 | `Rect` | imaging.py | `dataclass(frozen=True)`. `x: int, y: int, w: int, h: int`. 左上 (x, y), 幅 w, 高さ h. 内側とは `x <= px <= x+w-1` かつ `y <= py <= y+h-1`. メソッド `contains(px: int, py: int) -> bool` |
 | `Difficulty` | game.py | `Enum`. `EASY = "easy"`, `NORMAL = "normal"`, `HARD = "hard"` |
 | `TransformParams` | game.py | `dataclass(frozen=True)`. `scale: float, angle_deg: float, hue_shift_deg: float, chameleon_alpha: float`. `distractor_count: int = 0`（邪魔画像の数）, `difficulty: Difficulty | None = None`（値を選んだ難易度. 邪魔画像の変形に使う）. この2つは v0.4 で追加 |
-| `Round` | game.py | `dataclass`. 1回分の問題. `object_name: str`（対象画像のファイル名）, `sample: ndarray BGRA`（変形前の対象画像）, `search_image: ndarray BGR`, `answer_rect: Rect`, `params: TransformParams`, `target_color: tuple[int, int, int]`（合成後の対象の代表色. BGR）. v0.4 で追加: `visible_mask: ndarray bool (H, W)`（対象の見えている画素）, `answer_mask: ndarray bool (H, W)`（正解の形 = visible_mask を ANSWER_TOLERANCE_PX 広げたもの） |
+| `Round` | game.py | `dataclass`. 1回分の問題. `object_name: str`（対象画像のファイル名）, `sample: ndarray BGRA`（変形前の対象画像）, `search_image: ndarray BGR`, `answer_rect: Rect`, `params: TransformParams`, `target_color: tuple[int, int, int]`（合成後の対象の代表色. BGR）. v0.4 で追加: `visible_mask: ndarray bool (H, W)`（対象の見えている画素）, `answer_mask: ndarray bool (H, W)`（正解の形 = visible_mask を ANSWER_TOLERANCE_PX 広げたもの）, `distractors: tuple[tuple[str, Rect], ...]`（合成した邪魔画像の名前と, その透過でない画素を囲む長方形. 描いた順） |
 | `Stats` | game.py | `dataclass`. `correct_count: int`, `hint_count: int`, `elapsed_seconds: float` |
 | `HintKind` | game.py | `Enum`. `COLOR = "color"`, `CONTOUR = "contour"` |
 
@@ -223,6 +223,7 @@
 - シグネチャ: `build_round(background: np.ndarray, object_name: str, obj: np.ndarray, params: TransformParams, rng: np.random.Generator, distractors: dict[str, np.ndarray] | None = None) -> Round`（`distractors` は v0.4 で追加）
 - 入力 / 出力: 1回分の問題を作る. 処理順は DES-007 → DES-008 → DES-009 → DES-010 → DES-011（alpha > 0 のときだけ）→ DES-012 → DES-021（`target_color`. CR-001 で DES-013 から変更）. `sample` には変形前の `obj` のコピーを入れる.
   - 邪魔画像（v0.4. REQ-016）: `distractors`（対象以外の画像. 名前 → BGRA）が空でなければ, `params.distractor_count` 個を作る. 1個ごとに, 名前順に並べた中から乱数で1枚選び, `sample_params(同じ難易度の値の範囲, カメレオンなし)` 相当の変形（DES-007, DES-008）をし, DES-009 で位置を決め, 乱数で上の層か下の層かを半々に決める. 上の層のものは, 対象の透過でない画素が隠れる割合（アルファ ≥ 128 で隠れたとみなす. 上の層全体の合計）が `MAX_HIDDEN_RATIO` を超えるなら位置を選び直し, `DISTRACTOR_TRIES` 回で収まらなければ下の層にする.
+  - `distractors` に対象と同じ名前があっても, それは使わない（AC-016-2）.
   - 合成の順: 下の層の邪魔画像 → 対象 → 上の層の邪魔画像（すべて DES-012）. 邪魔画像の変形の値は, `sample_params(params.difficulty, False, rng)` で対象とは別に選ぶ（`params.difficulty` が None のときは NORMAL）.
   - `visible_mask`: 対象の透過でない画素のうち, 上の層の邪魔画像に隠れていない画素. `answer_mask`: `visible_mask` を半径 `ANSWER_TOLERANCE_PX` の円で広げた（膨張. `cv2.dilate`）もの.
 - 事前条件 / 事後条件: 同じ引数・同じ乱数の状態なら同じ `Round` になる. 引数の背景は書き換えない（毎回元の背景に合成するので, 前の対象は残らない）.
