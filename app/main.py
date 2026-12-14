@@ -10,6 +10,7 @@ T-054: ヒントボタン（⑧）とヒント画像（⑨）.
 T-055: 保存ボタン（⑪）, ゲーム中の難易度（②）・カメレオン（③）の変更の反映.
 T-082: ⑥の不具合修正（吹き出し, 全画面表示での誤判定）と ⑭ 表示の大きさ（CR-002, D-06）.
 T-083: ⑬遊び方, ③⑨の説明, ⑪の配置, ⑩を1秒ごとに更新（CR-002）.
+T-084: ⑮ クリア画面（REQ-015. CR-002）.
 """
 
 from __future__ import annotations
@@ -46,6 +47,7 @@ KEY_CHAMELEON = "chameleon"  # ③の ON / OFF
 KEY_RESULT = "result"  # ⑦に出す判定結果（True: 正解, False: ちがう, None: まだ回答していない）
 KEY_BOARD_COUNT = "board_count"  # ⑥のグラフ部品を作り直した回数（キーに使う）
 KEY_BOARD_WIDTH = "board_width"  # ⑭ 表示の大きさ（px）
+KEY_CELEBRATED = "celebrated"  # ⑮ クリアの演出（風船）をもう出したか
 KEY_HINT = "hint"  # ⑨に出すヒント: (そのヒントを作ったラウンド, 種類の表示名, BGR 画像)
 
 HINT_LABELS = {
@@ -85,6 +87,7 @@ def start_game() -> None:
     st.session_state[KEY_WARNING] = None
     st.session_state[KEY_RESULT] = None
     st.session_state[KEY_HINT] = None
+    st.session_state[KEY_CELEBRATED] = False
     try:
         background = assets.load_background(BACKGROUND_DIR / st.session_state[KEY_BACKGROUND])
         objects, failed = assets.load_objects(OBJECT_DIR)
@@ -383,8 +386,25 @@ def render_save(current: game.Game) -> None:
     note_col.caption("⑪ 今の探索画像を PNG ファイルで保存します（ヒントや正解の印は入りません）.")
 
 
+def render_clear(current: game.Game) -> None:
+    """⑮ クリア画面（REQ-015 AC-015-1, AC-015-3）. ⑥〜⑨と⑪の代わりに出す."""
+    stats = current.stats
+    if not st.session_state.get(KEY_CELEBRATED):
+        st.balloons()
+        st.session_state[KEY_CELEBRATED] = True
+    st.success(f"⑮ クリア! {game.CLEAR_GOAL}問すべて見つけました.")
+    time_col, hint_col = st.columns(2)
+    time_col.metric("クリアまでの時間", f"{int(stats.elapsed_seconds)} 秒")
+    hint_col.metric("ヒント使用回数", stats.hint_count)
+    st.button("もう一度遊ぶ", on_click=start_game, type="primary")
+    st.caption("難易度やカメレオンモードを変えて, もう一度挑戦してみましょう.")
+
+
 def render_game(current: game.Game) -> None:
-    """ゲーム中の画面（⑤〜⑪）."""
+    """ゲーム中の画面（⑤〜⑪）. クリアしたら⑮を出す."""
+    if current.is_cleared:
+        render_clear(current)
+        return
     render_sample_and_stats(current)
     render_search_image(current)
     render_result()
