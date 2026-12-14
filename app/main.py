@@ -9,6 +9,7 @@ T-053: 探索画像のクリックで回答し（D-05）, 判定メッセージ�
 T-054: ヒントボタン（⑧）とヒント画像（⑨）.
 T-055: 保存ボタン（⑪）, ゲーム中の難易度（②）・カメレオン（③）の変更の反映.
 T-082: ⑥の不具合修正（吹き出し, 全画面表示での誤判定）と ⑭ 表示の大きさ（CR-002, D-06）.
+T-083: ⑬遊び方, ③⑨の説明, ⑪の配置, ⑩を1秒ごとに更新（CR-002）.
 """
 
 from __future__ import annotations
@@ -51,6 +52,27 @@ HINT_LABELS = {
     game.HintKind.COLOR: "色ヒント",
     game.HintKind.CONTOUR: "輪郭ヒント",
 }
+
+# ⑨ ヒントの見方（CR-002. レビュー記録② No.4）
+HINT_GUIDES = {
+    game.HintKind.COLOR: (
+        "探している対象と **よく似た色の所だけ** を残し, それ以外を黒くした画像です. "
+        "明るく残っている所の近くに対象がいるかもしれません."
+    ),
+    game.HintKind.CONTOUR: (
+        "左は探索画像の **輪郭（ふちの線）** だけを白い線で表した画像, 右は探している対象の **形** です. "
+        "右と同じ形の線を左から探してみましょう."
+    ),
+}
+
+# ⑬ 遊び方（CR-002. レビュー記録② No.5）
+HOW_TO_PLAY = (
+    "**⑬ 遊び方**: 左上の「⑤ この対象」と同じものが, 下の「⑥ 探索画像」のどこかに **1つだけ** 隠れています. "
+    "大きさ・向き・色が変わっていることがあります. 見つけたらその場所をクリックしてください. "
+    f"**{game.CLEAR_GOAL}問正解でクリア** です. 困ったら⑧のヒントを使えます."
+)
+
+CHAMELEON_HELP = "対象の色を, まわりの背景の色に近づけて見つけにくくします（難易度が高いほど強く溶け込みます）."
 
 
 def start_game() -> None:
@@ -111,7 +133,13 @@ def render_sidebar(background_names: list[str]) -> None:
             key=KEY_DIFFICULTY,
             on_change=on_difficulty_change,
         )
-        st.checkbox("③ カメレオンモード", key=KEY_CHAMELEON, on_change=on_chameleon_change)
+        st.checkbox(
+            "③ カメレオンモード",
+            key=KEY_CHAMELEON,
+            on_change=on_chameleon_change,
+            help=CHAMELEON_HELP,
+        )
+        st.caption("③ カメレオンモード: " + CHAMELEON_HELP)
         st.caption("②③ の変更は, ゲーム中は次の問題から反映されます.")
         st.slider(
             "⑭ 表示の大きさ（px）",
@@ -145,21 +173,29 @@ def render_messages(no_background: bool) -> None:
 SAMPLE_WIDTH = 160  # ⑤ 見本画像の表示幅（px）
 
 
+@st.fragment(run_every=1)
+def render_stats() -> None:
+    """⑩ 記録（REQ-010）. 1秒ごとにこの部分だけを再実行して, 探索時間を進める（AC-010-1. CR-002）."""
+    current = st.session_state.get(KEY_GAME)
+    if current is None:
+        return
+    stats = current.stats
+    time_col, correct_col, hint_col = st.columns(3)
+    time_col.metric("⑩ 探索時間", f"{int(stats.elapsed_seconds)} 秒")
+    correct_col.metric("正解数", f"{stats.correct_count} / {game.CLEAR_GOAL}")
+    hint_col.metric("ヒント使用回数", stats.hint_count)
+
+
 def render_sample_and_stats(current: game.Game) -> None:
     """⑤ 見本画像（変形前の対象. REQ-004）と ⑩ 記録（REQ-010）."""
     sample_col, stats_col = st.columns([1, 2])
     with sample_col:
-        st.caption("⑤ この対象をさがそう")
+        st.caption("⑤ この対象をさがそう（大きさ・向き・色が変わっていることがあります）")
         # 見本は BGRA. 透過を残して表示するため RGBA に直す
         sample_rgba = cv2.cvtColor(current.current_round.sample, cv2.COLOR_BGRA2RGBA)
         st.image(sample_rgba, width=SAMPLE_WIDTH)
     with stats_col:
-        stats = current.stats
-        time_col, correct_col, hint_col = st.columns(3)
-        # 探索時間は操作のたびに更新する（AC-010-1）
-        time_col.metric("⑩ 探索時間", f"{int(stats.elapsed_seconds)} 秒")
-        correct_col.metric("正解数", stats.correct_count)
-        hint_col.metric("ヒント使用回数", stats.hint_count)
+        render_stats()
 
 
 # ⑥ 探索画像のクリック（requirements.md D-05, D-06）
@@ -305,7 +341,7 @@ def on_hint(kind: game.HintKind) -> None:
     if current is None:
         return
     image = current.use_hint(kind)
-    st.session_state[KEY_HINT] = (current.current_round, HINT_LABELS[kind], image)
+    st.session_state[KEY_HINT] = (current.current_round, kind, image)
 
 
 def render_save_button(current: game.Game) -> None:
@@ -325,18 +361,26 @@ def render_save_button(current: game.Game) -> None:
 
 
 def render_hints(current: game.Game) -> None:
-    """⑧ ヒントボタン, ⑪ 保存ボタンと ⑨ ヒント画像. ラウンドが変わったら⑨は出さない."""
-    columns = st.columns(len(HINT_LABELS) + 1)
+    """⑧ ヒントボタンと ⑨ ヒント画像（見方の説明つき）. ラウンドが変わったら⑨は出さない."""
+    st.caption("⑧ ヒント（使うとヒント使用回数が1増えます）")
+    columns = st.columns(len(HINT_LABELS))
     for column, (kind, label) in zip(columns, HINT_LABELS.items()):
         column.button(f"⑧ {label}", on_click=on_hint, args=(kind,), width="stretch")
-    with columns[-1]:
-        render_save_button(current)
 
     hint = st.session_state.get(KEY_HINT)
     if hint is not None and hint[0] is current.current_round:
-        _, label, image = hint
-        st.caption(f"⑨ {label}")
+        _, kind, image = hint
+        st.markdown(f"**⑨ {HINT_LABELS[kind]}**: {HINT_GUIDES[kind]}")
         st.image(image, channels="BGR")
+
+
+def render_save(current: game.Game) -> None:
+    """⑪ 保存. ⑧とは別の行に置く（CR-002. レビュー記録② No.7）."""
+    st.divider()
+    save_col, note_col = st.columns([1, 2])
+    with save_col:
+        render_save_button(current)
+    note_col.caption("⑪ 今の探索画像を PNG ファイルで保存します（ヒントや正解の印は入りません）.")
 
 
 def render_game(current: game.Game) -> None:
@@ -345,11 +389,13 @@ def render_game(current: game.Game) -> None:
     render_search_image(current)
     render_result()
     render_hints(current)
+    render_save(current)
 
 
 def main() -> None:
     st.set_page_config(page_title="AIかくれんぼ", layout="wide")
     st.title("AIかくれんぼ")
+    st.info(HOW_TO_PLAY)  # ⑬ 遊び方
     message_area = st.container()  # ⑫ は画面の上部に出す
     try:
         background_names = [path.name for path in assets.list_backgrounds(BACKGROUND_DIR)]
