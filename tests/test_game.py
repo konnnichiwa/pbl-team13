@@ -306,6 +306,13 @@ def _center(rect):
     return rect.x + rect.w // 2, rect.y + rect.h // 2
 
 
+def _answer_and_continue(g):
+    """正解範囲の中心で回答する. 10問でクリア（REQ-015）したら reset して続ける."""
+    assert g.answer(*_center(g.current_round.answer_rect))
+    if g.is_cleared:
+        g.reset()
+
+
 def _outside_point(rect, height=200, width=300):
     """正解範囲から 10 px 以上離れた画素座標を1つ返す."""
     for px, py in [(0, 0), (width - 1, 0), (0, height - 1), (width - 1, height - 1)]:
@@ -363,7 +370,7 @@ def test_req_008_ac_008_2_default_difficulty_is_normal():
         assert normal["angle_deg"][0] <= p.angle_deg <= normal["angle_deg"][1]
         assert normal["hue_shift_deg"][0] <= p.hue_shift_deg <= normal["hue_shift_deg"][1]
         assert p.chameleon_alpha == 0.0
-        assert g.answer(*_center(g.current_round.answer_rect))
+        _answer_and_continue(g)  # CR-002: 10問でクリアするので, クリアしたら reset して続ける
 
 
 def test_req_005_ac_005_1_correct_answer():
@@ -399,7 +406,7 @@ def test_req_006_ac_006_2_next_object_differs():
     g = _game(objects=_objects(2))
     for _ in range(50):
         previous = g.current_round.object_name
-        g.answer(*_center(g.current_round.answer_rect))
+        _answer_and_continue(g)  # CR-002: 10問でクリアするので, クリアしたら reset して続ける
         assert g.current_round.object_name != previous
 
 
