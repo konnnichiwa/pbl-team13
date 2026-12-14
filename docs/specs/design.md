@@ -1,7 +1,7 @@
 # 設計書: AIかくれんぼ
 
-- バージョン: v0.2
-- 対応する要求仕様書: docs/specs/requirements.md v1.1
+- バージョン: v0.3
+- 対応する要求仕様書: docs/specs/requirements.md v1.2
 
 ## 1. 全体構成（モジュール構成図）
 アプリを5つのモジュールに分ける. 矢印は「呼び出す（依存する）」向きを表す. 依存は一方向だけにし, 循環させない.
@@ -235,31 +235,43 @@
   - `Game.use_hint(kind: HintKind) -> np.ndarray`
   - `Game.set_difficulty(difficulty: Difficulty) -> None`
   - `Game.set_chameleon(enabled: bool) -> None`
-  - プロパティ `Game.current_round -> Round`, `Game.stats -> Stats`
+  - プロパティ `Game.current_round -> Round`, `Game.stats -> Stats`, `Game.is_cleared -> bool`（v0.3 で追加）
 - 入力 / 出力:
   - 生成した時点で `reset()` を1回呼んだ状態になる.
   - `reset()`: 正解数・ヒント使用回数を 0 にし, 時間の計測を始め直し, 新しいラウンドを作る.
   - `answer(x, y)`: 元画像の画素座標で回答する. `current_round.answer_rect.contains(x, y)` が True なら正解数を1増やし, 新しいラウンドに切り替えて True を返す. False なら何も変えずに False を返す.
   - `use_hint(kind)`: ヒント使用回数を1増やし, `COLOR` なら DES-015, `CONTOUR` なら DES-016 で作った BGR 画像を返す.
   - `set_difficulty` / `set_chameleon`: 次に作るラウンドから反映する（今のラウンドは変えない）.
-  - `stats.elapsed_seconds` は `reset()` からの経過秒数（`clock` で計る）.
+  - `stats.elapsed_seconds` は `reset()` からの経過秒数（`clock` で計る）. クリアした後は, クリアした時点の秒数で止まる.
+  - クリア（v0.3 で追加. REQ-015）: `answer()` で正解し, 正解数が `CLEAR_GOAL`（DES-022）に達したら `is_cleared` を True にし, 新しいラウンドは作らない（`current_round` は最後のラウンドのまま）. クリア後の `answer()` は何も変えずに False を返し, `use_hint()` は `ValueError` を投げる. `reset()` で `is_cleared` は False に戻る.
 - 事前条件 / 事後条件:
   - 新しい対象は `objects` からランダムに選ぶ. `objects` が2枚以上なら直前と別のものを選ぶ.
   - `seed` を指定すると, 対象の選択・位置・変形の値がすべて再現できる（`np.random.default_rng(seed)` を1つだけ使う）. 画面からは `seed=None` で作る.
   - `clock` はテストで時間を差し替えるための引数. 画面からは指定しない.
 - 例外: `objects` が空のとき `ValueError("対象画像がありません")`. 背景が3チャネルの uint8 でないとき `ValueError`.
 - 担当者: 佐久間
-- 対応REQ: REQ-002, REQ-005, REQ-006, REQ-008（AC-008-2）, REQ-009（AC-009-1, AC-009-3）, REQ-010, REQ-012, REQ-014（AC-014-1）, NFR-003
+- 対応REQ: REQ-002, REQ-005, REQ-006, REQ-008（AC-008-2）, REQ-009（AC-009-1, AC-009-3）, REQ-010, REQ-012, REQ-014（AC-014-1）, REQ-015, NFR-003
+
+### DES-022: `CLEAR_GOAL`（定数. v0.3 で追加）
+- シグネチャ: `CLEAR_GOAL: int = 10`（game.py）
+- 入力 / 出力: クリアに必要な正解数（REQ-015）. 変えるときはこの定数だけを直す.
+- 事前条件 / 事後条件: 1 以上.
+- 例外: なし
+- 担当者: 佐久間
+- 対応REQ: REQ-015
 
 ### main.py
 ### DES-020: `main`（画面）
 - シグネチャ: `main() -> None`（`streamlit run app/main.py` で起動する. 画面の内部関数は main.py の中で自由に分けてよい）
-- 入力 / 出力: 部品①〜⑫を表示する. `Game` は `st.session_state["game"]` に1つだけ保持し, 画面の再実行をまたいで使う.
+- 入力 / 出力: 部品①〜⑮を表示する. `Game` は `st.session_state["game"]` に1つだけ保持し, 画面の再実行をまたいで使う.
   - ①は DES-002, 開始時の読み込みは DES-003 と DES-004 を使う.
   - ⑤は `current_round.sample`, ⑥は `current_round.search_image` を表示する（透過部分は白や市松模様で表示してよい）.
   - ⑥での位置の指定方法は TBD-01 で決まる. どの方法でも, 最後は**元画像の画素座標 (x, y) の整数**に直して `Game.answer()` に渡す. 縮小表示しているときは表示倍率で割って戻す.
   - ⑦は直前の `answer()` の結果, ⑨は直前の `use_hint()` の結果を表示する. ラウンドが変わったら⑨を消す.
-  - ⑩は `Game.stats` を表示する.
+  - ⑩は `Game.stats` を表示する. 1秒ごとに表示し直す（`st.fragment(run_every=1)` で, ⑩の部分だけを再実行する. v0.3）. 正解数は「正解数 / CLEAR_GOAL」の形.
+  - ⑥（v0.3. D-06）: グラフ部品の軸は元画像の画素座標（x: 0〜幅, y: 0〜高さ）. 見えない点は元画像の座標で, 横に約 250 個になる間隔で置く. 選ばれた点の座標をそのまま `Game.answer(x, y)` に渡す（表示倍率で割らない）. 表示幅は⑭のスライダーの値. 吹き出しは図全体の設定（`config.mark.tooltip = false`）で消す. 全画面表示などの操作ボタンは CSS で隠す.
+  - ⑬は遊び方の説明, ③と⑨には説明文を付ける.
+  - ⑮（v0.3）: `Game.is_cleared` が True のとき, ⑥〜⑨と⑪の代わりにクリア画面を表示する. 「もう一度遊ぶ」は④と同じ処理.
   - ⑪は `st.download_button` に DES-005 の結果を渡す（ファイル名は `kakurenbo_YYYYMMDD_HHMMSS.png`）.
 - 事前条件 / 事後条件: imaging.py と hints.py を直接呼ばない（必ず `Game` を通す）.
 - 例外: `ImageLoadError` と `ValueError` は main.py ですべて受け止め, ⑫に表示する. 画面は異常終了させない.
@@ -329,6 +341,7 @@ Streamlit は操作のたびにスクリプトを最初から実行し直すの�
 | REQ-012 リセット | DES-019, DES-020 | |
 | REQ-013 周辺の背景色の取得 | DES-010, DES-018 | |
 | REQ-014 カメレオンモード | DES-011, DES-013, DES-017, DES-018, DES-019, DES-020 | |
+| REQ-015 ゲームのクリア | DES-019, DES-020, DES-022 | CR-002 |
 | NFR-001 対応環境 | DES-003, DES-020 | 日本語パス対策は DES-003. 全モジュールで許可ライブラリのみ使用 |
 | NFR-002 処理速度 | DES-007〜DES-016 | 手動で計測 |
 | NFR-003 テストでの再現性 | DES-009, DES-018, DES-019 | 乱数は `Game` の `rng` 1つに集約 |
@@ -345,6 +358,8 @@ Streamlit は操作のたびにスクリプトを最初から実行し直すの�
 | 処理の順番 | 変形 → 縮小 → 位置 → 周辺色 → カメレオン → 合成 | カメレオン → 変形 | 周辺色は合成する位置が決まらないと求められないため |
 | 乱数の扱い | `Game` が `np.random.Generator` を1つ持ち, 関数に引数で渡す | 各関数で `random` を直接使う | 種を1つ決めればテストで結果を再現できる（NFR-003） |
 | ゲームの状態の置き場所 | `Game` クラスに集め, 画面は `st.session_state` に `Game` を1つだけ持つ | `st.session_state` に値をばらばらに持つ | 状態の変化を画面なしでテストできる |
+| ⑥の座標（CR-002） | 元画像の画素座標を軸にし, 選んだ点の座標をそのまま使う | 表示上の座標を表示倍率で割る（v0.2 まで） | 全画面表示で縦横の比率が変わると誤判定になった. 元画像の座標なら表示の大きさに左右されない |
+| 探索時間の更新（CR-002） | `st.fragment(run_every=1)` で⑩だけを1秒ごとに再実行 | 画面全体を1秒ごとに再実行 | 画面全体だと探索画像を毎秒作り直して重く, クリック中の操作も邪魔される |
 | 画像の読み込み | `np.fromfile` + `cv2.imdecode` | `cv2.imread` | `cv2.imread` は Windows で日本語を含むパスを読めないため（NFR-001） |
 | 色ヒントの代表色（CR-001） | 一番多い色（DES-021）, 許容範囲 70 | 色の平均（DES-013）のまま許容範囲だけ広げる / テスト画像を1色の対象に限る | 平均は色が複数ある対象で中間色になり対象が消える. 一番多い色は対象が残り, 同じ許容範囲なら背景も残りにくい. テスト画像を選び直して基準を通すのはテストの意味がなくなる |
 
@@ -353,3 +368,4 @@ Streamlit は操作のたびにスクリプトを最初から実行し直すの�
 |------------|------|----------|
 | v0.1 | 2026-12-01 | 初版. 5モジュール構成, 公開インタフェース DES-001〜020, 要求との対応表を作成 |
 | v0.2 | 2026-12-08 | CR-001: DES-021 `dominant_color` を追加. DES-014 の許容範囲を 70 に, DES-016 を縦横比を保つように, DES-018 の代表色を DES-021 に変更. 4章の各 DES の担当者を記入（2章の担当に合わせた） |
+| v0.3 | 2026-12-14 | CR-002: DES-019 にクリア（`is_cleared`）を追加, DES-022 `CLEAR_GOAL` を追加, DES-020 に⑬〜⑮, 1秒ごとの⑩, ⑥の座標の扱い（D-06）を追加 |
